@@ -6,6 +6,30 @@ const BASE = import.meta.env.BASE_URL + 'assets/';
 // The artifact build serves only web types, so binary assets are repacked as JSON (see tools/pack-artifact.py).
 const PACKED = import.meta.env.MODE === 'artifact';
 const packed = (path) => (PACKED ? path + '.json' : path);
+// GLTFLoader decodes images with fetch()+createImageBitmap when available; fetching blob: URLs
+// can be blocked by the host's CSP, so force its <img>-based TextureLoader path instead.
+if (PACKED && typeof window !== 'undefined') window.createImageBitmap = undefined;
+
+function b64ToBytes(s) {
+  const bin = atob(s), out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/** Assemble a binary glTF (GLB) from a JSON document and its single BIN buffer. */
+function makeGLB(json, bin) {
+  const pad4 = (n) => (n + 3) & ~3;
+  let jsonBytes = new TextEncoder().encode(JSON.stringify(json));
+  const jl = pad4(jsonBytes.length), bl = pad4(bin.length);
+  const out = new Uint8Array(12 + 8 + jl + 8 + bl);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(0, 0x46546c67, true); dv.setUint32(4, 2, true); dv.setUint32(8, out.length, true);
+  dv.setUint32(12, jl, true); dv.setUint32(16, 0x4e4f534a, true);
+  out.set(jsonBytes, 20); out.fill(0x20, 20 + jsonBytes.length, 20 + jl);
+  dv.setUint32(20 + jl, bl, true); dv.setUint32(24 + jl, 0x004e4942, true);
+  out.set(bin, 28 + jl);
+  return out.buffer;
+}
 
 export class Assets {
   constructor(renderer) {
@@ -21,7 +45,15 @@ export class Assets {
   }
 
   loadGLTF(key, path) {
-    return new Promise((res, rej) => this.gltf.load(BASE + packed(path), (g) => { this.models[key] = g; res(g); }, undefined, rej));
+    const done = (g) => { this.models[key] = g; return g; };
+    if (!PACKED) return new Promise((res, rej) => this.gltf.load(BASE + path, (g) => res(done(g)), undefined, rej));
+    // packed: JSON with the binary buffer as base64 -> in-memory GLB (no data: URI fetches)
+    const url = BASE + packed(path);
+    this.manager.itemStart(url);
+    return fetch(url).then((r) => { if (!r.ok) throw new Error(`${r.status} ${url}`); return r.json(); }).then((j) => new Promise((res, rej) => {
+      const bin = b64ToBytes(j._bin); delete j._bin;
+      this.gltf.parse(makeGLB(j, bin), url.slice(0, url.lastIndexOf('/') + 1), (g) => res(done(g)), rej);
+    })).finally(() => this.manager.itemEnd(url));
   }
 
   loadTex(path, srgb = false, repeat = 1) {

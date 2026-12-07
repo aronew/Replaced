@@ -21,7 +21,7 @@ export class Post {
 
     this.params = {
       focus: 14, focusRange: 5, maxBlur: 1.0, nearBlur: 1.0,
-      exposure: 1.0, vignette: 0.55, grain: 0.022, ca: 0.0018,
+      exposure: 1.0, vignette: 0.55, grain: 0.012, ca: 0.0018,
       saturation: 1.0, contrast: 1.06, lift: new THREE.Vector3(0.0, 0.004, 0.012),
       gain: new THREE.Vector3(1.04, 1.0, 0.96), blood: 0, flash: 0, radial: 0, radialCenter: new THREE.Vector2(0.5, 0.5),
       letterbox: 0, desat: 0, hurt: 0,
@@ -165,17 +165,17 @@ export class Post {
               vec3 refr = texture2D(tColor, uv - grad * 0.9).rgb * exposure;
               refr = ACESFilm(refr * 1.4);
               float thick = clamp((h0 - thr) * 3.0, 0.0, 1.0);
-              vec3 absorb = mix(vec3(0.85, 0.16, 0.14), vec3(0.35, 0.015, 0.02), thick);
+              vec3 absorb = mix(vec3(0.6, 0.08, 0.07), vec3(0.18, 0.005, 0.01), thick);
               vec3 bc = refr * absorb + vec3(0.05, 0.0, 0.0);
               vec3 n = normalize(vec3(-grad * 60.0, 1.0));
-              float spec = pow(max(0.0, dot(n, normalize(vec3(-0.4, 0.6, 0.7)))), 30.0);
+              float spec = pow(max(0.0, dot(n, normalize(vec3(-0.4, 0.6, 0.7)))), 60.0);
               float rim = smoothstep(0.06, 0.0, h0 - thr) * 0.6;
-              bc = bc * (1.0 - rim) + spec * 0.55;
-              col = mix(col, bc, m * 0.88);
+              bc = bc * (1.0 - rim * 0.5) + spec * 0.12;
+              col = mix(col, bc, m * 0.62);
             }
           }
           // grain
-          float n = hash12(uv * vec2(1920.0, 1080.0) + fract(time*13.7)*500.0) - 0.5;
+          float n = hash12(floor(uv * vec2(1280.0, 720.0)) + fract(time*13.7)*500.0) - 0.5;
           col += n * grain * (1.0 - smoothstep(0.0, 0.45, dot(col, vec3(0.3,0.59,0.11))));
           // letterbox
           float lb = letterbox * 0.12;

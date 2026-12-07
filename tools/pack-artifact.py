@@ -1,7 +1,10 @@
 """Repack a `vite build --mode artifact` output for hosts that serve only web file types.
 
-- .gltf + .bin  -> .gltf.json with the buffers embedded as data URIs (glTF is JSON already)
-- .glb          -> .glb.json (glTF JSON with embedded buffer)
+The host's content-security policy blocks fetching data: URIs, so each model becomes
+glTF JSON carrying its single binary buffer as base64 in a "_bin" field; the client
+decodes it and assembles an in-memory GLB (see Assets.loadGLTF).
+- .gltf + .bin  -> .gltf.json
+- .glb          -> .glb.json
 - .hdr          -> .hdr.json  ({"b64": ...}, decoded client-side by RGBELoader.parse)
 - textures are downscaled (512px props, 1k ground, 2k facades) and re-encoded to keep the upload small.
 Usage: python3 tools/pack-artifact.py dist out_dir
@@ -13,8 +16,8 @@ src, out = sys.argv[1], sys.argv[2]
 shutil.rmtree(out, ignore_errors=True)
 shutil.copytree(src, out)
 
-def data_uri(b):
-    return 'data:application/octet-stream;base64,' + base64.b64encode(b).decode()
+def b64(b):
+    return base64.b64encode(b).decode()
 
 for root, _, files in os.walk(out):
     for f in files:
@@ -22,12 +25,10 @@ for root, _, files in os.walk(out):
         low = f.lower()
         if low.endswith('.gltf'):
             g = json.load(open(p))
-            for buf in g.get('buffers', []):
-                uri = buf.get('uri', '')
-                if uri and not uri.startswith('data:'):
-                    bp = os.path.join(root, uri)
-                    buf['uri'] = data_uri(open(bp, 'rb').read())
-                    os.remove(bp)
+            assert len(g.get('buffers', [])) == 1, f'{p}: expected one buffer'
+            bp = os.path.join(root, g['buffers'][0].pop('uri'))
+            g['_bin'] = b64(open(bp, 'rb').read())
+            os.remove(bp)
             json.dump(g, open(p + '.json', 'w'), separators=(',', ':'))
             os.remove(p)
         elif low.endswith('.glb'):
@@ -39,7 +40,8 @@ for root, _, files in os.walk(out):
                 if typ == 0x4E4F534A: js = json.loads(chunk)
                 elif typ == 0x004E4942: binc = chunk
                 off += 8 + ln
-            js['buffers'][0]['uri'] = data_uri(binc)
+            assert len(js['buffers']) == 1, f'{p}: expected one buffer'
+            js['_bin'] = b64(binc)
             json.dump(js, open(p + '.json', 'w'), separators=(',', ':'))
             os.remove(p)
         elif low.endswith('.hdr'):
