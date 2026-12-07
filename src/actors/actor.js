@@ -6,7 +6,7 @@ import { Ragdoll } from '../anim/ragdoll.js';
 const GRAV = 26;
 
 export class Actor {
-  constructor(game, gltf, { scale = 1, clipNames } = {}) {
+  constructor(game, gltf, { scale = 1, clipNames, clipSource } = {}) {
     this.game = game;
     this.visual = new THREE.Group();
     this.model = SkeletonUtils.clone(gltf.scene);
@@ -18,7 +18,7 @@ export class Actor {
     this.mixer = new THREE.AnimationMixer(this.model);
     this.loco = {};
     for (const [key, name] of Object.entries(clipNames)) {
-      const clip = gltf.animations.find((a) => a.name === name);
+      const clip = (clipSource || gltf).animations.find((a) => a.name === name);
       if (!clip) continue;
       const a = this.mixer.clipAction(clip); a.play(); a.setEffectiveWeight(key === 'idle' ? 1 : 0); this.loco[key] = a;
     }
@@ -114,6 +114,7 @@ export class Actor {
   tickAction(dt) {
     const a = this.action; if (!a) return;
     a.t += dt * (a.speed || 1);
+    if (a.hold) a.t = Math.min(a.t, a.clip.duration - (a.clip.blendOut || 0) - 1e-3);
     for (const ev of a.clip.events) {
       if (a.t >= ev.t && !a.fired.has(ev)) { a.fired.add(ev); this.onEvent?.(ev, a); }
     }

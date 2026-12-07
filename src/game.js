@@ -27,7 +27,7 @@ export class Game {
     r.toneMapping = THREE.ACESFilmicToneMapping; r.outputColorSpace = THREE.SRGBColorSpace;
     container.appendChild(r.domElement);
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2(0x07070c, 0.012);
+    this.scene.fog = new THREE.FogExp2(0x05070d, 0.0085);
     this.scene.background = new THREE.Color(0x05050a);
     this.camera3 = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 1500);
     this.uniforms = { time: { value: 0 }, rain: { value: 1 }, flashPos: { value: new THREE.Vector4(0, -100, 0, 0) }, flashCol: { value: new THREE.Color(1, 0.7, 0.4) } };

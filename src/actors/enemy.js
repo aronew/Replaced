@@ -72,7 +72,7 @@ export class Enemy extends Actor {
       this.animate(dt); this.attachWeapon(dt);
       return;
     }
-    if (this.state === 'finisher') { this.laser.visible = false; this.animate(dt); this.attachWeapon(dt); return; }
+    if (this.state === 'finisher') { this.laser.visible = false; this.tickAction(dt); this.animate(dt); this.attachWeapon(dt); return; }
     const dx = pl.x - this.x, adx = Math.abs(dx), dy = pl.y - this.y;
     this.laser.visible = false;
     let moveTarget = 0;

@@ -28,7 +28,7 @@ export class Rain {
           p.z = (aOff.z - 0.5) * box.z - 6.0;
           p.y = mod(aOff.y * box.y - time * speed, box.y) - 1.0;
           p.x += p.y * wind;
-          float len = 0.35 + aOff.w*0.25;
+          float len = 0.45 + aOff.w*0.35;
           vec3 dir = normalize(vec3(-wind, -1.0, 0.0));
           vec3 toCam = normalize(cameraPosition - p);
           vec3 side = normalize(cross(dir, toCam));
@@ -36,14 +36,14 @@ export class Rain {
           vec3 wp = p + side * position.x * width - dir * position.y * len;
           vU = position.x;
           // lighting from lamps
-          vec3 lit = vec3(0.05, 0.06, 0.085);
+          vec3 lit = vec3(0.08, 0.1, 0.14);
           for (int i = 0; i < 12; i++) {
             vec3 d = lights[i].xyz - p; float dd = dot(d, d);
             lit += lightCol[i] * lights[i].w / (1.0 + dd * 0.35);
           }
           vC = lit;
           float dist = length(cameraPosition - p);
-          vA = (0.12 + 0.25*aOff.z) * smoothstep(1.0, 4.0, dist) * smoothstep(70.0, 30.0, dist) * step(aOff.x, amt);
+          vA = (0.2 + 0.32*aOff.z) * smoothstep(1.0, 4.0, dist) * smoothstep(70.0, 30.0, dist) * step(aOff.x, amt);
           gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
         }`,
       fragmentShader: /* glsl */`

@@ -22,11 +22,11 @@ export function buildMist(scene, uniforms, lamps, lampColors, x0, x1) {
         for (int i = 0; i < 12; i++) { vec3 L = lights[i].xyz - vW; lit += lightCol[i] * lights[i].w * 0.5 / (1.0 + dot(L,L) * 0.14); }
         vec3 F = flashPos.xyz - vW; lit += flashCol * flashPos.w * 0.5 / (1.0 + dot(F,F) * 0.3);
         float edge = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x) * smoothstep(1.0, 0.6, vUv.y);
-        gl_FragColor = vec4(min(lit, vec3(1.2)) * d * hfall * edge * 0.32, 1.0);
+        gl_FragColor = vec4(min(lit, vec3(1.2)) * d * hfall * edge * 0.2, 1.0);
       }`,
   });
   const span = x1 - x0 + 80;
-  for (const z of [-9.5, -6.8, -4.2, -1.8, 1.8, 4.5]) {
+  for (const z of [-9.5, -6.8, -4.2, -1.8, 2.5]) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(span, 5), mat);
     m.position.set((x0 + x1) / 2, 2.5, z); m.renderOrder = 7; scene.add(m);
   }

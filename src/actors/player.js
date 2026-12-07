@@ -25,25 +25,39 @@ export class Player extends Actor {
   }
 
   restyle() {
-    // ceramic android shell + carbon joints + emissive seams
-    const shell = new THREE.MeshPhysicalMaterial({ color: 0xe9e6e1, roughness: 0.28, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.12, sheen: 0.3, envMapIntensity: 1.2 });
-    const joints = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.35, metalness: 0.8, emissive: 0x00d8ff, emissiveIntensity: 0.0 });
+    // street operative: keep the base albedo, darken and desaturate it toward tactical blacks, add emissive circuitry accents
     for (const m of this.meshes) {
-      if (/Joints/i.test(m.material.name)) m.material = joints; else m.material = shell;
+      const joints = /Joints/i.test(m.name);
+      const mat = new THREE.MeshPhysicalMaterial({ color: joints ? 0x121318 : 0x2a2d33, roughness: joints ? 0.32 : 0.7, metalness: joints ? 0.55 : 0.05, sheen: joints ? 0 : 0.8, sheenRoughness: 0.45, sheenColor: new THREE.Color(0.22, 0.26, 0.34), clearcoat: joints ? 0.6 : 0, envMapIntensity: 0.9 });
+      mat.onBeforeCompile = (sh) => {
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObjP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjP = position;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vObjP;')
+          .replace('#include <map_fragment>', `#include <map_fragment>
+          ${joints ? '' : `
+          // tactical suit: quilted panel seams + fabric weave
+          vec3 op = vObjP * 0.01;
+          float seam = smoothstep(0.012, 0.0, abs(fract(op.y * 9.0) - 0.5) - 0.47) * step(0.9, op.y) * step(op.y, 1.45);
+          float weave = sin(op.x * 900.0) * sin(op.y * 900.0) * 0.04;
+          diffuseColor.rgb *= (1.0 - seam * 0.55) * (1.0 + weave);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.07,0.075,0.085), smoothstep(0.62, 0.5, op.y)); // dark trousers
+          `}`)
+          .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          float fres = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 4.0);
+          totalEmissiveRadiance += vec3(0.25, 0.7, 1.0) * fres * 0.25;`);
+      };
+      m.material = mat;
     }
-    // seam glow via onBeforeCompile on joints
-    joints.onBeforeCompile = (sh) => {
-      sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        float fres = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
-        totalEmissiveRadiance += vec3(0.1, 0.75, 1.0) * fres * 1.6;`);
-    };
-    this.shellMat = shell; this.jointMat = joints;
-    // visor glow on head
-    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.018, 0.02), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 0.95, 1).multiplyScalar(10) }));
-    const head = this.rig.b.head;
-    const s = 1 / head.getWorldScale(new THREE.Vector3()).x;
-    eye.scale.setScalar(s); eye.position.set(0, 0.09 * s, 0.095 * s);
-    head.add(eye);
+    this.shellMat = this.meshes[0].material;
+    const b = this.rig.b;
+    const s = 1 / b.head.getWorldScale(new THREE.Vector3()).x;
+    // visor band across the eyes
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.035, 0.05), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 0.95, 1).multiplyScalar(6) }));
+    visor.scale.setScalar(s); visor.position.set(0, 0.075 * s, 0.085 * s); b.head.add(visor);
+    // back-mounted saya (sheath) and spine glow strip
+    const saya = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.02, 0.95, 8), new THREE.MeshStandardMaterial({ color: 0x101114, roughness: 0.35, metalness: 0.6 }));
+    saya.scale.setScalar(s); saya.position.set(0.05 * s, 0.1 * s, -0.16 * s); saya.rotation.z = 0.75; b.spine2.add(saya);
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.3, 0.012), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 0.95, 1).multiplyScalar(4) }));
+    strip.scale.setScalar(s); strip.position.set(0, 0.0, -0.13 * s); b.spine1.add(strip);
   }
 
   get hurtbox() { const h = this.state === 'slide' ? 0.9 : this.h; return { x0: this.x - 0.3, x1: this.x + 0.3, y0: this.y, y1: this.y + h }; }
@@ -57,7 +71,7 @@ export class Player extends Actor {
     this.comboTimer -= dt; if (this.comboTimer <= 0) this.comboCount = 0;
     this.hitFlash = Math.max(0, this.hitFlash - dt * 4);
     if (this.dead) { this.physics(dt); this.animate(dt); this.ragdoll?.step(dt); this.attach(dt); return; }
-    if (this.state === 'finisher') { this.animate(dt); this.attach(dt); return; }
+    if (this.state === 'finisher') { this.tickAction(dt); this.animate(dt); this.attach(dt); return; }
 
     const mx = input.axisX;
     const busy = !!this.action && this.action.lock;

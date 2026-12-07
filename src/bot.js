@@ -19,7 +19,9 @@ export class Bot {
     }
     // traversal
     const front = g.level.solids.find((s) => !s.oneWay && s.x0 > p.x && s.x0 - p.x < 1.4 && s.y1 > p.y + 0.3 && s.y0 <= p.y + 0.2);
-    if (front && p.state === 'move') { if (front.y0 > p.y + 0.8) I.virtual.add('slide'); else this.jumpHold = 0.35; }
+    const gate = g.level.solids.find((s) => !s.oneWay && s.x0 > p.x && s.x0 - p.x < 2.6 && s.y0 > p.y + 0.8 && s.y0 < p.y + 1.7);
+    if (gate && p.state === 'move' && p.onGround) { I.virtual.add('slide'); this.jumpHold = 0; }
+    else if (front && p.state === 'move') { if (front.y0 > p.y + 0.8) I.virtual.add('slide'); else this.jumpHold = 0.35; }
     if (p.state === 'hang') I.virtual.add('jump');
     if (this.jumpHold > 0) { this.jumpHold -= dt; if (this.jumpHold > 0.3 || this.jumpHold < 0.05) I.virtual.add('jump'); }
     I.virtualAxis = ax;

@@ -71,6 +71,9 @@ export class Level {
     // -------- signage
     this.buildSigns();
 
+    // -------- storefronts, facade light spill, street traffic
+    this.buildStreetLife();
+
     // -------- foreground silhouettes (blurred by DOF)
     this.buildForeground();
 
@@ -105,7 +108,7 @@ export class Level {
     while (x < LEVEL_MAX + 30) {
       const kind = bi % 3 === 1 ? 'factory' : 'apt';
       const cols = 4 + Math.floor(rnd() * 4);
-      const floors = 4 + Math.floor(rnd() * 3);
+      const floors = 6 + Math.floor(rnd() * 5);
       const z = FACADE_Z - (bi % 2) * 0.8;
       blocks.push({ x, cols, floors, kind, z });
       for (let c = 0; c < cols; c++) {
@@ -141,7 +144,7 @@ export class Level {
     const glassify = (mat) => {
       if (!/glass/i.test(mat.name)) {
         const mm = mat.clone();
-        mm.color = mm.color.clone().multiplyScalar(0.3); mm.envMapIntensity = 0.5;
+        mm.color = mm.color.clone().multiplyScalar(0.5); mm.envMapIntensity = 0.6;
         return mm;
       }
       const gm = new THREE.MeshStandardMaterial({ color: 0x0a0c10, roughness: 0.12, metalness: 0.9, emissive: 0xffffff, emissiveIntensity: 1.0, envMapIntensity: 0.12 });
@@ -164,8 +167,23 @@ export class Level {
     this.blocks = blocks;
 
     // back fill: dark mass behind facades so sky doesn't show through gaps
-    const back = new THREE.Mesh(new THREE.BoxGeometry(LEVEL_MAX - LEVEL_MIN + 120, 40, 2), new THREE.MeshStandardMaterial({ color: 0x07070a, roughness: 0.9 }));
-    back.position.set((LEVEL_MIN + LEVEL_MAX) / 2, 20, FACADE_Z - 3.5); scene.add(back);
+    const backMat = new THREE.MeshStandardMaterial({ color: 0x0b0b0e, roughness: 0.9 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x151518, roughness: 0.7, metalness: 0.3 });
+    const red = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.05, 0.03).multiplyScalar(6) });
+    for (const b of blocks) {
+      const w = b.cols * 3, hgt = 0.18 + b.floors * 3 + (b.kind === 'apt' ? 0.75 : 0);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(w - 0.1, hgt, 9), backMat);
+      back.position.set(b.x + w / 2, hgt / 2, b.z - 4.6); scene.add(back);
+      // rooftop silhouettes: water tank, vents, antenna, billboard frame
+      const r = (b.x * 13.7) % 1;
+      const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 2.2, 14), roofMat); tank.position.set(b.x + w * (0.2 + r * 0.5), hgt + 2.6, b.z - 3); scene.add(tank);
+      for (let k = 0; k < 4; k++) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.5, 0.1), roofMat); leg.position.set(tank.position.x + (k % 2 ? 0.8 : -0.8), hgt + 0.75, b.z - 3 + (k < 2 ? 0.8 : -0.8)); scene.add(leg); }
+      const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, 6 + r * 6, 5), roofMat); ant.position.set(b.x + w * (0.8 - r * 0.3), hgt + 3 + r * 3, b.z - 2); scene.add(ant);
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), red); beacon.position.set(ant.position.x, hgt + 6 + r * 6, b.z - 2); scene.add(beacon);
+      const vent = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.1, 1.6), roofMat); vent.position.set(b.x + w * 0.55, hgt + 0.55, b.z - 1.5); scene.add(vent);
+      // drainpipe & cables down the facade
+      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, hgt, 6), roofMat); pipe.position.set(b.x + 0.15, hgt / 2, b.z + 0.25); scene.add(pipe);
+    }
 
     // fire escapes on a few blocks
     const fe = A.kit('fire_escape');
@@ -288,26 +306,26 @@ export class Level {
       put('exterior_aircon_unit', 'exterior_aircon_unit', b.x + 1.5 + ((f * 5) % b.cols) * 3, 0.5 + f * 3, b.z + 0.25, 0, 1);
     }
     // parked covered cars on the far lane (z behind play plane)
-    put('covered_car', null, 16, 0, -4.4, Math.PI / 2);
-    put('covered_car', null, 117, 0, -4.4, Math.PI / 2 + 0.05);
+    put('covered_car', null, 16, 0, -5.0, Math.PI / 2);
+    put('covered_car', null, 117, 0, -5.0, Math.PI / 2 + 0.05);
     // concrete barriers in the play lane (cover / vault)
     for (const x of [33, 96, 125]) {
       const grp = put('concrete_road_barrier', null, x, 0, 0, 0, 1.15);
       this.solid(x - 0.9, x + 0.9, 0, 0.95);
     }
-    put('concrete_road_barrier_02', null, 30, 0, -2.6, 0.2);
+    put('concrete_road_barrier_02', null, 30, 0, 1.4, 0.2);
     put('concrete_road_barrier_02', null, 120, 0, 1.6, -0.1);
     put('water_manhole_cover', null, 12, 0.005, 1.5);
     put('water_manhole_cover', null, 101, 0.005, -1.2);
     // armored checkpoint trucks
-    this.buildTruck(103, -3.2, 0);
-    this.buildTruck(134, -3.6, 0.15);
+    this.buildTruck(103, -4.9, 0);
+    this.buildTruck(134, -4.9, 0.06);
   }
 
   buildTruck(x, z, ry) {
     const scene = this.scene, U = this.game.uniforms;
     const g = new THREE.Group();
-    const body = new THREE.MeshStandardMaterial({ color: 0x2a2f2c, roughness: 0.55, metalness: 0.6 });
+    const body = new THREE.MeshStandardMaterial({ color: 0x12161a, roughness: 0.38, metalness: 0.75, envMapIntensity: 1.2 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x0c0d0e, roughness: 0.8 });
     const hull = new THREE.Mesh(new RoundedBoxGeometry(7.2, 1.9, 2.6, 4, 0.25), body); hull.position.y = 1.55; g.add(hull);
     const cab = new THREE.Mesh(new RoundedBoxGeometry(2.4, 1.3, 2.4, 4, 0.3), body); cab.position.set(2.2, 2.9, 0); g.add(cab);
@@ -319,7 +337,7 @@ export class Level {
     // armor ribs
     for (let i = 0; i < 6; i++) { const r = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.6, 2.7), body); r.position.set(-3 + i * 1.0, 1.6, 0); g.add(r); }
     // headlights + light bar
-    const hl = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.95, 0.85).multiplyScalar(12) });
+    const hl = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.95, 0.85).multiplyScalar(4) });
     for (const hz of [-0.9, 0.9]) { const h = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.18, 0.4), hl); h.position.set(3.62, 1.7, hz); g.add(h); }
     const red = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.05, 0.05).multiplyScalar(10) });
     const blue = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.1, 0.3, 1).multiplyScalar(10) });
@@ -348,7 +366,7 @@ export class Level {
     const container = (x, y, len, color) => {
       const tex = rust.map.clone(); tex.repeat.set(len / 3, 1); tex.needsUpdate = true;
       const n = corr.clone(); n.repeat.set(len * 3, 1); n.needsUpdate = true;
-      const mat = new THREE.MeshStandardMaterial({ color, map: tex, normalMap: n, normalScale: new THREE.Vector2(1.5, 1.5), roughness: 0.55, metalness: 0.75 });
+      const mat = new THREE.MeshStandardMaterial({ color, map: tex, normalMap: n, normalScale: new THREE.Vector2(1.5, 1.5), roughness: 0.5, metalness: 0.35, envMapIntensity: 1.4 });
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(len, 2.6, 2.45), mat);
       mesh.position.set(x + len / 2, y + 1.3, 0); mesh.castShadow = mesh.receiveShadow = true; scene.add(mesh);
       // door bars on the end
@@ -364,7 +382,7 @@ export class Level {
     container(146, 0, 6.1, contColors[3]);
     container(151.5, 2.6, 6.1, contColors[0]);
 
-    for (const [x, y, c] of [[38.5, 4.2, 0xffb060], [113, 3.6, 0x80d8ff], [150, 6.5, 0xffb060]]) {
+    for (const [x, y, c] of [[38.5, 4.2, 0xffb060], [47, 7.6, 0xff7a50], [113, 3.6, 0x80d8ff], [150, 6.5, 0xffb060]]) {
       const l = new THREE.SpotLight(c, 90, 16, 0.9, 0.7, 1.6); l.position.set(x, y, 3.2); l.target.position.set(x + 3, 0, 0); scene.add(l, l.target);
       const fix = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.25), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(5) })); fix.position.set(x, y, 3.2); scene.add(fix);
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, y, 6), new THREE.MeshStandardMaterial({ color: 0x111111, metalness: 0.8, roughness: 0.4 })); pole.position.set(x, y / 2, 3.35); scene.add(pole);
@@ -398,7 +416,9 @@ export class Level {
 
     // half-closed shutter gate: slide under
     const gateX = 88;
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0x2a2a2e, roughness: 0.8, map: this.game.assets.textures.concrete_wall_008.map });
+    const cw = this.game.assets.textures.concrete_wall_008;
+    const gmap = cw.map.clone(); gmap.repeat.set(0.5, 4); gmap.needsUpdate = true;
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x6a6a70, roughness: 0.75, map: gmap, normalMap: cw.normalMap });
     const gate = new THREE.Mesh(new THREE.BoxGeometry(1.4, 12, 3.2), wallMat); gate.position.set(gateX, 1.1 + 6, 0); gate.castShadow = true; scene.add(gate);
     const sh = this.game.assets.kit('rollershutter_door');
     const shGrp = new THREE.Group();
@@ -411,6 +431,20 @@ export class Level {
     this.solid(gateX - 0.7, gateX + 0.7, 1.1, 14, { ledge: false });
     const strip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.08, 3.0), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.6, 0).multiplyScalar(6) }));
     strip.position.set(gateX - 0.73, 1.12, 0); scene.add(strip);
+    // camera-facing dressing: hazard band, warning beacon, stencil
+    const hz = document.createElement('canvas'); hz.width = 256; hz.height = 64; const hg = hz.getContext('2d');
+    hg.fillStyle = '#d8a400'; hg.fillRect(0, 0, 256, 64); hg.fillStyle = '#111';
+    for (let i = -2; i < 10; i++) { hg.beginPath(); hg.moveTo(i * 32, 64); hg.lineTo(i * 32 + 16, 64); hg.lineTo(i * 32 + 48, 0); hg.lineTo(i * 32 + 32, 0); hg.fill(); }
+    const hzt = new THREE.CanvasTexture(hz); hzt.colorSpace = THREE.SRGBColorSpace;
+    const band = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.35), new THREE.MeshStandardMaterial({ map: hzt, roughness: 0.6 }));
+    band.position.set(gateX, 1.3, 1.61); scene.add(band);
+    const band2 = band.clone(); band2.position.y = 4.6; scene.add(band2);
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.25, 0.05).multiplyScalar(10) }));
+    beacon.position.set(gateX, 1.75, 1.7); scene.add(beacon);
+    const bl = new THREE.PointLight(0xff5010, 14, 7, 1.8); bl.position.set(gateX, 1.8, 2.1); scene.add(bl);
+    this.dynamic.push({ update: (dt, t) => { const k = Math.max(0, Math.sin(t * 6)); bl.intensity = 4 + 16 * k; beacon.material.color.setRGB(1, 0.25, 0.05).multiplyScalar(2 + 10 * k); } });
+    const stencil = signMesh(neonTexture('CLEARANCE 1.1M', { w: 512, h: 96, color: '#ffd000', font: '900 60px Arial Black, sans-serif', glow: 6 }), 1.3, 0.24, U, { intensity: 1.6, flicker: 0.0 });
+    stencil.position.set(gateX, 2.2, 1.62); scene.add(stencil);
     this.lamps.push(new THREE.Vector4(gateX - 1, 1.2, 0, 0.8)); this.lampColors.push(new THREE.Color(1, 0.6, 0.1));
     while (this.lamps.length < 12) { this.lamps.push(new THREE.Vector4(0, -100, 0, 0)); this.lampColors.push(new THREE.Color()); }
     this.lamps.length = 12; this.lampColors.length = 12;
@@ -458,13 +492,95 @@ export class Level {
     }
   }
 
+  buildStreetLife() {
+    const scene = this.scene, U = this.game.uniforms;
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    // ---- glowing storefronts at street level
+    const shopCols = ['#ffb070', '#7fd8ff', '#ff6f9c', '#c8ff8a', '#ffd36a', '#9f8cff'];
+    const shopTex = (col) => {
+      const c = document.createElement('canvas'); c.width = 256; c.height = 128; const g = c.getContext('2d');
+      const gr = g.createLinearGradient(0, 0, 0, 128); gr.addColorStop(0, col); gr.addColorStop(1, '#1a1410');
+      g.fillStyle = gr; g.fillRect(0, 0, 256, 128);
+      g.fillStyle = 'rgba(0,0,0,0.55)';
+      for (let i = 0; i < 3; i++) g.fillRect(0, 40 + i * 28, 256, 5); // shelves
+      for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(${rnd() * 255 | 0},${rnd() * 255 | 0},${rnd() * 255 | 0},0.5)`; g.fillRect(rnd() * 250, 28 + Math.floor(rnd() * 3) * 28, 4 + rnd() * 10, 10); }
+      g.fillStyle = 'rgba(0,0,0,0.85)'; // silhouettes of a counter and a shopkeeper
+      g.fillRect(150, 92, 100, 36); g.beginPath(); g.arc(190, 66, 9, 0, 7); g.fill(); g.fillRect(180, 74, 20, 20);
+      g.fillStyle = 'rgba(0,0,0,0.9)'; for (let x = 0; x < 256; x += 64) g.fillRect(x, 0, 5, 128); // mullions
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+    };
+    const washTex = (() => {
+      const c = document.createElement('canvas'); c.width = 128; c.height = 128; const g = c.getContext('2d');
+      g.translate(64, 128); g.scale(1, 2);
+      const gr = g.createRadialGradient(0, 0, 1, 0, 0, 62); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(-64, -64, 128, 64); const t = new THREE.CanvasTexture(c); return t;
+    })();
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.4, metalness: 0.8 });
+    const awnMat = new THREE.MeshStandardMaterial({ color: 0x1b1d22, roughness: 0.6, metalness: 0.4 });
+    for (let x = LEVEL_MIN + 2; x < LEVEL_MAX; x += 9 + rnd() * 7) {
+      if (Math.abs(x - 88) < 4) continue;
+      const col = shopCols[Math.floor(rnd() * shopCols.length)];
+      const w = 3.2 + rnd() * 1.6, h = 1.9;
+      const shutter = rnd();
+      const mat = new THREE.MeshBasicMaterial({ map: shopTex(col), color: new THREE.Color(1, 1, 1).multiplyScalar(shutter < 0.25 ? 0.25 : 1.6), fog: true, toneMapped: true });
+      const win = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); win.position.set(x, 0.2 + 0.18 + h / 2, FACADE_Z + 0.32); scene.add(win);
+      const fr = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, h + 0.3, 0.2), frameMat); fr.position.set(x, win.position.y, FACADE_Z + 0.2); fr.scale.z = 1; scene.add(fr);
+      win.position.z += 0.02;
+      if (shutter < 0.45) { // half-closed rollershutter
+        const sh = new THREE.Mesh(new THREE.PlaneGeometry(w, h * (0.3 + rnd() * 0.5)), new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.5, metalness: 0.7, normalMap: this.corrN || (this.corrN = makeCorrugationNormal()) }));
+        sh.geometry.translate(0, -sh.geometry.parameters.height / 2, 0); sh.position.set(x, 0.38 + h, FACADE_Z + 0.4); scene.add(sh);
+      }
+      const awn = new THREE.Mesh(new THREE.BoxGeometry(w + 0.8, 0.08, 1.3), awnMat); awn.position.set(x, 0.38 + h + 0.35, FACADE_Z + 0.9); awn.rotation.x = 0.18; awn.castShadow = true; scene.add(awn);
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(w + 0.8, 0.04, 0.04), new THREE.MeshBasicMaterial({ color: new THREE.Color(col).multiplyScalar(5) })); strip.position.set(x, 0.38 + h + 0.24, FACADE_Z + 1.55); scene.add(strip);
+      // light spill on the facade above and the sidewalk
+      const wash = new THREE.Mesh(new THREE.PlaneGeometry(w * 2.2, 6), new THREE.MeshBasicMaterial({ map: washTex, color: new THREE.Color(col).multiplyScalar(0.35), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+      wash.position.set(x, 0.38 + h + 2.4, FACADE_Z + 0.36); scene.add(wash);
+      const pool = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.6, 3.2), new THREE.MeshBasicMaterial({ map: washTex, color: new THREE.Color(col).multiplyScalar(0.22), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+      pool.rotation.x = -Math.PI / 2; pool.position.set(x, 0.205, FACADE_Z + 1.6); scene.add(pool);
+    }
+    // ---- street traffic: sleek cars passing behind the play plane, light streaks in the wet road
+    const paint = [0x0d0f12, 0x1a1012, 0x0b1418, 0x202226];
+    const glass = new THREE.MeshPhysicalMaterial({ color: 0x020305, roughness: 0.05, metalness: 0.9, clearcoat: 1 });
+    const tyre = new THREE.MeshStandardMaterial({ color: 0x060607, roughness: 0.9 });
+    const head = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.96, 0.9).multiplyScalar(16) });
+    const tail = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.04, 0.06).multiplyScalar(9) });
+    const neonU = [new THREE.Color(0.2, 0.8, 1), new THREE.Color(1, 0.2, 0.6), new THREE.Color(0.6, 0.3, 1)];
+    const makeCar = (i) => {
+      const g = new THREE.Group();
+      const body = new THREE.MeshPhysicalMaterial({ color: paint[i % paint.length], roughness: 0.25, metalness: 0.7, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.4 });
+      const b = new THREE.Mesh(new RoundedBoxGeometry(4.7, 0.62, 1.95, 4, 0.22), body); b.position.y = 0.6; g.add(b);
+      const nose = new THREE.Mesh(new RoundedBoxGeometry(1.3, 0.3, 1.9, 3, 0.14), body); nose.position.set(2.2, 0.5, 0); nose.rotation.z = -0.12; g.add(nose);
+      const cab = new THREE.Mesh(new RoundedBoxGeometry(2.5, 0.55, 1.65, 4, 0.24), glass); cab.position.set(-0.25, 1.1, 0); cab.scale.x = 1; g.add(cab);
+      for (const wx of [-1.55, 1.5]) for (const wz of [-0.9, 0.9]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.26, 18), tyre); w.rotation.x = Math.PI / 2; w.position.set(wx, 0.36, wz); g.add(w); }
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 1.7), head); hl.position.set(2.86, 0.62, 0); g.add(hl);
+      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.07, 1.85), tail); tl.position.set(-2.36, 0.72, 0); g.add(tl);
+      const ug = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.6), new THREE.MeshBasicMaterial({ color: neonU[i % 3].clone().multiplyScalar(0.8), map: washTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+      ug.rotation.x = -Math.PI / 2; ug.position.y = 0.03; g.add(ug);
+      const beam = new THREE.SpotLight(0xfff2e0, 35, 22, 0.38, 0.6, 1.6); beam.position.set(2.9, 0.65, 0); beam.target.position.set(10, 0, 0); g.add(beam, beam.target);
+      b.castShadow = true;
+      scene.add(g); return g;
+    };
+    const lanes = [{ z: -2.45, dir: 1, speed: 15 }, { z: -2.45, dir: 1, speed: 15 }];
+    const cars = [];
+    for (let i = 0; i < 3; i++) {
+      const L = lanes[i % 2]; const car = makeCar(i);
+      car.rotation.y = L.dir > 0 ? 0 : Math.PI; car.position.z = L.z;
+      cars.push({ car, L, x: LEVEL_MIN + i * 77 });
+    }
+    const span = LEVEL_MAX - LEVEL_MIN + 120;
+    this.dynamic.push({ update: (dt) => {
+      for (const c of cars) {
+        c.x += c.L.dir * c.L.speed * dt;
+        if (c.x > LEVEL_MAX + 60) c.x -= span; if (c.x < LEVEL_MIN - 60) c.x += span;
+        c.car.position.x = c.x;
+      }
+    } });
+    this.traffic = cars;
+  }
+
   buildForeground() {
     const scene = this.scene;
     const m = new THREE.MeshStandardMaterial({ color: 0x0b0c0e, roughness: 0.5, metalness: 0.8 });
-    for (let x = LEVEL_MIN + 12; x < LEVEL_MAX; x += 31) {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 14, 12), m); pole.position.set(x, 7, 7.5); scene.add(pole);
-      const sign = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.0, 0.05), m); sign.position.set(x, 3.2, 7.42); scene.add(sign);
-    }
     // overhead cables
     const cm = new THREE.MeshBasicMaterial({ color: 0x020203 });
     for (let x = LEVEL_MIN; x < LEVEL_MAX; x += 17) {

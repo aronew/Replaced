@@ -73,8 +73,8 @@ export class FX {
   }
 
   impactFlash(pos, color = [1, 0.9, 0.8], size = 0.6) {
-    this.add.spawn(pos.x, pos.y, pos.z, 0, 0, 0, { life: 0.09, size, grow: size * 6, color: color.map((c) => c * 9), drag: 0, grav: 0, kind: 4 });
-    this.add.spawn(pos.x, pos.y, pos.z, 0, 0, 0, { life: 0.18, size: size * 0.4, grow: size * 18, color: color.map((c) => c * 1.5), drag: 0, grav: 0, kind: 4 });
+    this.add.spawn(pos.x, pos.y, pos.z, 0, 0, 0, { life: 0.08, size: size * 0.7, grow: size * 3, color: color.map((c) => c * 7), drag: 0, grav: 0, kind: 4 });
+    this.add.spawn(pos.x, pos.y, pos.z, 0, 0, 0, { life: 0.16, size: size * 0.4, grow: size * 7, color: color.map((c) => c * 0.45), drag: 0, grav: 0, kind: 4 });
   }
 
   muzzle(pos, dir, color = [1, 0.7, 0.35]) {
@@ -131,7 +131,7 @@ export class FX {
       fragmentShader: `uniform vec3 color; uniform float fade; varying vec2 vUv;
         void main(){ float age = vUv.x; float a = pow(1.0 - age, 2.2) * smoothstep(0.0, 0.5, vUv.y);
           float core = smoothstep(0.75, 1.0, vUv.y);
-          vec3 c = color * (2.5 + core * 10.0) * a + vec3(1.0) * core * a * 4.0 * (1.0-age);
+          vec3 c = color * (0.8 + core * 3.2) * a + vec3(1.0) * core * a * 1.4 * (1.0-age);
           gl_FragColor = vec4(c * fade, 1.0); }`,
     });
     const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.renderOrder = 9;

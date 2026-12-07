@@ -119,7 +119,7 @@ export class Finishers {
       cam.cinematic({ focus: mid().add(new THREE.Vector3(0, 1.1, 0)), offset: new THREE.Vector3(side * 1.6, 0.0, 4.4), fov: 32, blend: 0.35 });
       at(0.3, () => g.audio.swing(1.2));
       at(0.35, () => {
-        e.play(IMPALED, { lock: true });
+        e.play(IMPALED, { lock: true, hold: true });
         const chest = e.rig.b.spine2.getWorldPosition(new THREE.Vector3());
         const back = chest.clone().add(new THREE.Vector3(side * 0.35, 0, 0));
         g.fx.bloodBurst(back, new THREE.Vector3(side, 0.15, 0), 2.4, { speed: 1.3 });

@@ -11,7 +11,7 @@ export class CameraRig {
     this.baseFov = 33; this.fov = 33;
     this.cine = null; this.cineW = 0;
     this.t = 0;
-    this.dist = 14.5; this.height = 1.5;
+    this.dist = 14.5; this.height = 1.9;
   }
   shake(a) { this.trauma = Math.min(1, this.trauma + a); }
   kick(dx) { this.kickX += dx; }
@@ -27,7 +27,7 @@ export class CameraRig {
     const tx = target.x + this.lookahead;
     const ty = Math.max(0, target.y) * 0.75;
     const gp = new THREE.Vector3(tx, ty + this.height, this.dist);
-    const gl = new THREE.Vector3(tx, ty + 2.1, 0);
+    const gl = new THREE.Vector3(tx, ty + 2.75, 0);
     this.pos.lerp(gp, Math.min(1, dt * 4));
     this.look.lerp(gl, Math.min(1, dt * 4.5));
     let p = this.pos.clone(), l = this.look.clone(), fov = this.baseFov;

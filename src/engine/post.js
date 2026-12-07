@@ -21,7 +21,7 @@ export class Post {
 
     this.params = {
       focus: 14, focusRange: 5, maxBlur: 1.0, nearBlur: 1.0,
-      exposure: 1.0, vignette: 0.55, grain: 0.03, ca: 0.0018,
+      exposure: 1.0, vignette: 0.55, grain: 0.022, ca: 0.0018,
       saturation: 1.0, contrast: 1.06, lift: new THREE.Vector3(0.0, 0.004, 0.012),
       gain: new THREE.Vector3(1.04, 1.0, 0.96), blood: 0, flash: 0, radial: 0, radialCenter: new THREE.Vector2(0.5, 0.5),
       letterbox: 0, desat: 0, hurt: 0,
@@ -140,6 +140,11 @@ export class Post {
           // tonemap
           col = ACESFilm(col);
           col = pow(max(col, 0.0), vec3(contrast));
+          // split-tone: teal shadows, amber highlights, gentle S-curve
+          float tl = dot(col, vec3(0.2126,0.7152,0.0722));
+          col += vec3(-0.012, 0.010, 0.022) * (1.0 - smoothstep(0.0, 0.35, tl));
+          col *= mix(vec3(1.0), vec3(1.06, 1.0, 0.9), smoothstep(0.35, 0.9, tl));
+          col = mix(col, col*col*(3.0-2.0*col), 0.25);
           // vignette
           vec2 vd = (uv - 0.5) * vec2(aspect, 1.0);
           float v = smoothstep(1.15, 0.25, length(vd) * (1.0 + vignette*0.4));
@@ -171,7 +176,7 @@ export class Post {
           }
           // grain
           float n = hash12(uv * vec2(1920.0, 1080.0) + fract(time*13.7)*500.0) - 0.5;
-          col += n * grain * (1.0 - col*0.6);
+          col += n * grain * (1.0 - smoothstep(0.0, 0.45, dot(col, vec3(0.3,0.59,0.11))));
           // letterbox
           float lb = letterbox * 0.12;
           if (uv.y < lb || uv.y > 1.0 - lb) col = vec3(0.0);
