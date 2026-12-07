@@ -383,7 +383,7 @@ export class Level {
     container(151.5, 2.6, 6.1, contColors[0]);
 
     for (const [x, y, c] of [[38.5, 4.2, 0xffb060], [47, 7.6, 0xff7a50], [113, 3.6, 0x80d8ff], [150, 6.5, 0xffb060]]) {
-      const l = new THREE.SpotLight(c, 90, 16, 0.9, 0.7, 1.6); l.position.set(x, y, 3.2); l.target.position.set(x + 3, 0, 0); scene.add(l, l.target);
+      const l = new THREE.SpotLight(c, 90, 16, 0.9, 0.7, 1.6); l.position.set(x, y, 3.2); l.target.position.set(x + 3, Math.max(0, y - 4.5), 0); scene.add(l, l.target);
       const fix = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.25), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(5) })); fix.position.set(x, y, 3.2); scene.add(fix);
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, y, 6), new THREE.MeshStandardMaterial({ color: 0x111111, metalness: 0.8, roughness: 0.4 })); pole.position.set(x, y / 2, 3.35); scene.add(pole);
     }
