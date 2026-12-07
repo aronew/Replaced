@@ -3,6 +3,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 const BASE = import.meta.env.BASE_URL + 'assets/';
+// The artifact build serves only web types, so binary assets are repacked as JSON (see tools/pack-artifact.py).
+const PACKED = import.meta.env.MODE === 'artifact';
+const packed = (path) => (PACKED ? path + '.json' : path);
 
 export class Assets {
   constructor(renderer) {
@@ -18,7 +21,7 @@ export class Assets {
   }
 
   loadGLTF(key, path) {
-    return new Promise((res, rej) => this.gltf.load(BASE + path, (g) => { this.models[key] = g; res(g); }, undefined, rej));
+    return new Promise((res, rej) => this.gltf.load(BASE + packed(path), (g) => { this.models[key] = g; res(g); }, undefined, rej));
   }
 
   loadTex(path, srgb = false, repeat = 1) {
@@ -42,9 +45,17 @@ export class Assets {
   }
 
   loadHDR(path) {
-    return new Promise((res) => new RGBELoader(this.manager).load(BASE + path, (t) => {
-      t.mapping = THREE.EquirectangularReflectionMapping; res(t);
-    }, undefined, () => res(null)));
+    const done = (t) => { t.mapping = THREE.EquirectangularReflectionMapping; return t; };
+    if (!PACKED) return new Promise((res) => new RGBELoader(this.manager).load(BASE + path, (t) => res(done(t)), undefined, () => res(null)));
+    return fetch(BASE + packed(path)).then((r) => r.json()).then((j) => {
+      const bin = atob(j.b64), buf = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+      const d = new RGBELoader().parse(buf.buffer);
+      const t = new THREE.DataTexture(d.data, d.width, d.height, THREE.RGBAFormat, d.type);
+      t.colorSpace = THREE.LinearSRGBColorSpace; t.minFilter = t.magFilter = THREE.LinearFilter;
+      t.generateMipmaps = false; t.flipY = true; t.needsUpdate = true;
+      return done(t);
+    }).catch(() => null);
   }
 
   /** Model kits: every mesh node becomes a reusable piece with its node translation removed. */
