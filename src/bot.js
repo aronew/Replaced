@@ -10,8 +10,9 @@ export class Bot {
     if (g.finishers.candidate() && !g.finishers.active) { I.virtual.add('finish'); }
     if (ahead) {
       const d = ahead.x - p.x, ad = Math.abs(d);
-      if (ad < 1.6) ax = 0; else if (ad < 12) ax = Math.sign(d);
-      if (ad < 2.4) {
+      const obstacle = g.level.solids.some((s) => !s.oneWay && s.x1 > Math.min(p.x, ahead.x) && s.x0 < Math.max(p.x, ahead.x) && s.y0 <= p.y + 1.6 && s.y1 > p.y + 0.3);
+      if (obstacle) ax = Math.sign(d) || 1; else if (ad < 1.6) ax = 0; else if (ad < 12) ax = Math.sign(d);
+      if (ad < 2.4 && !obstacle) {
         this.atkT -= dt;
         if (this.atkT <= 0) { const r = Math.random(); I.virtual.add(r < 0.6 ? 'sword' : 'melee'); this.atkT = 0.12; }
       } else if (ad < 14 && ahead.type !== 'blade' && p.ammo > 4 && Math.random() < 0.02) I.virtual.add('shoot');

@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { Batcher } from '../engine/assets.js';
 import { makeWet } from './wetMaterial.js';
 import { buildCity } from './city.js';
-import { neonTexture, ledTexture, signMesh } from './signs.js';
+import { neonTexture, ledTexture, signMesh, tickerMesh } from './signs.js';
 
 export const LEVEL_MIN = -6, LEVEL_MAX = 168;
 const FACADE_Z = -11.2;
@@ -35,9 +35,9 @@ export class Level {
     const at = tiled(asph, roadLen / 4, 24 / 4);
     const roadMat2 = null;
     const roadMat = makeWet(new THREE.MeshStandardMaterial({
-      map: at.map, normalMap: at.normalMap, roughnessMap: at.arm, metalnessMap: at.arm, aoMap: at.arm, metalness: 0, roughness: 0.9, color: 0x8a8a90,
+      map: at.map, normalMap: at.normalMap, roughnessMap: at.arm, metalnessMap: at.arm, aoMap: at.arm, metalness: 0, roughness: 0.9, color: 0x66666c,
       normalScale: new THREE.Vector2(0.7, 0.7),
-    }), { reflection: refl, wetness: 1, puddles: 0.62, uniforms: U, markings: true });
+    }), { reflection: refl, wetness: 1, puddles: 0.74, uniforms: U, markings: true });
     roadMat.metalness = 0.0;
     const road = new THREE.Mesh(new THREE.PlaneGeometry(roadLen, 24), roadMat);
     road.rotation.x = -Math.PI / 2; road.position.set((LEVEL_MIN + LEVEL_MAX) / 2, 0, 5.9);
@@ -60,6 +60,9 @@ export class Level {
 
     // -------- monorail beam + train
     this.buildMonorail();
+
+    // -------- elevated expressway with LED ticker
+    this.buildOverpass(conc);
 
     // -------- props & lights
     this.buildStreetLights();
@@ -229,6 +232,117 @@ export class Level {
     this.dynamic.push({ update: (dt) => { tx += dt * 32; if (tx > LEVEL_MAX + 260) tx = LEVEL_MIN - 280; train.position.x = tx; } });
   }
 
+  buildOverpass(conc) {
+    const U = this.game.uniforms, scene = this.scene;
+    const tile = (set, rx, ry) => { const o = {}; for (const k in set) if (set[k]) { o[k] = set[k].clone(); o[k].repeat.set(rx, ry); o[k].needsUpdate = true; } return o; };
+    const segs = [[-34, 41], [91, 196]];
+    const Z0 = -2.9, Z1 = -10.6, YB = 6.2, YT = 7.8;
+    const darkMetal = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.45, metalness: 0.8 });
+    const sodium = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.55, 0.18).multiplyScalar(4) });
+    const red = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.08, 0.04).multiplyScalar(10) });
+    const coneTex = (() => {
+      const c = document.createElement('canvas'); c.width = 64; c.height = 128; const g = c.getContext('2d');
+      g.translate(32, 0); g.scale(1, 3.2);
+      const gr = g.createRadialGradient(0, 0, 1, 0, 0, 40); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.4, 'rgba(255,255,255,0.3)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(-32, 0, 64, 40); return new THREE.CanvasTexture(c);
+    })();
+    const text = '  ·  CURFEW IN EFFECT  ·  ALL TRANSIT SUSPENDED  ·  SECTOR 9 SEALED  ·  CHECKPOINT AHEAD  ·  REPORT UNREGISTERED UNITS  ';
+    for (const [a, b] of segs) {
+      const len = b - a, cx = (a + b) / 2;
+      const ct = tile(conc, len / 4, 0.6);
+      const concMat = new THREE.MeshStandardMaterial({ map: ct.map, normalMap: ct.normalMap, roughnessMap: ct.arm, aoMap: ct.arm, color: 0x5d5d63, roughness: 1 });
+      // deck slab + fascia girder
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(len, YT - YB, Z0 - Z1), concMat);
+      deck.position.set(cx, (YB + YT) / 2, (Z0 + Z1) / 2); deck.receiveShadow = true; scene.add(deck);
+      const lip = new THREE.Mesh(new THREE.BoxGeometry(len, 0.35, 0.5), concMat); lip.position.set(cx, YB - 0.1, Z0 - 0.1); scene.add(lip);
+      // parapet with rail
+      const par = new THREE.Mesh(new THREE.BoxGeometry(len, 0.85, 0.35), concMat); par.position.set(cx, YT + 0.42, Z0 + 0.05); scene.add(par);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.06, 0.06), darkMetal); rail.position.set(cx, YT + 1.25, Z0 + 0.05); scene.add(rail);
+      const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.06, 0.45, 0.06), darkMetal, Math.ceil(len / 1.5));
+      for (let i = 0; i < posts.count; i++) { posts.setMatrixAt(i, new THREE.Matrix4().makeTranslation(a + 0.75 + i * 1.5, YT + 1.03, Z0 + 0.05)); }
+      scene.add(posts);
+      // ticker housing on the fascia
+      const housing = new THREE.Mesh(new THREE.BoxGeometry(len - 6, 1.36, 0.32), darkMetal);
+      housing.position.set(cx, (YB + YT) / 2, Z0 + 0.2); scene.add(housing);
+      const tk = tickerMesh(text, len - 6.6, 1.0, U, { color: '#ffa640', intensity: 2.6, scroll: 0.9 });
+      tk.position.set(cx, (YB + YT) / 2, Z0 + 0.37); scene.add(tk);
+      // underside girders & bays
+      for (const gz of [-3.6, -6.7, -9.8]) {
+        const gb = new THREE.Mesh(new THREE.BoxGeometry(len, 0.55, 0.4), concMat); gb.position.set(cx, YB - 0.27, gz); scene.add(gb);
+      }
+      const ribs = new THREE.InstancedMesh(new THREE.BoxGeometry(0.25, 0.4, Z0 - Z1), concMat, Math.ceil(len / 3));
+      for (let i = 0; i < ribs.count; i++) ribs.setMatrixAt(i, new THREE.Matrix4().makeTranslation(a + 1.5 + i * 3, YB - 0.2, (Z0 + Z1) / 2));
+      scene.add(ribs);
+      // sodium strip lights under the deck; a few real lights
+      const strips = new THREE.InstancedMesh(new THREE.BoxGeometry(1.0, 0.04, 0.08), sodium, Math.ceil(len / 7));
+      for (let i = 0; i < strips.count; i++) strips.setMatrixAt(i, new THREE.Matrix4().makeTranslation(a + 3.5 + i * 7, YB - 0.58, -4.6));
+      scene.add(strips);
+      for (let x = a + 10; x < b - 4; x += 21) {
+        const sl = new THREE.SpotLight(0xff9a48, 60, 13, 1.0, 0.7, 1.6); sl.position.set(x, YB - 0.7, -4.6);
+        sl.target.position.set(x, 0, -3.2); scene.add(sl, sl.target);
+      }
+      // pillars
+      for (let x = a + 12; x < b - 3; x += 32) {
+        const pc = tile(conc, 0.5, 2.5);
+        const pm = new THREE.MeshStandardMaterial({ map: pc.map, normalMap: pc.normalMap, roughnessMap: pc.arm, aoMap: pc.arm, color: 0x6a6a70, roughness: 1 });
+        const pil = new THREE.Mesh(new THREE.BoxGeometry(1.5, YB, 1.7), pm); pil.position.set(x, YB / 2, -7.6); pil.castShadow = pil.receiveShadow = true; scene.add(pil);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.7, 2.4), concMat); cap.position.set(x, YB - 0.55, -7.6); scene.add(cap);
+        const wash = new THREE.Mesh(new THREE.PlaneGeometry(2.6, YB - 0.9), new THREE.MeshBasicMaterial({ map: coneTex, color: new THREE.Color(1, 0.55, 0.22).multiplyScalar(0.3), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+        wash.position.set(x, (YB - 0.9) / 2 + 0.1, -6.72); scene.add(wash);
+        const hz = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.8), new THREE.MeshStandardMaterial({ map: this.hazardTex(), roughness: 0.6 }));
+        hz.position.set(x, 0.6, -6.74); scene.add(hz);
+        const bl = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), red); bl.position.set(x, YB - 1.0, -6.7); scene.add(bl);
+        this.dynamic.push({ update: (dt, t) => { bl.visible = Math.sin(t * 3 + x) > 0.2; } });
+      }
+    }
+  }
+
+  armorTex() {
+    if (this._armor) return this._armor;
+    const W = 1024, H = 512;
+    const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return [c, c.getContext('2d')]; };
+    let sd = 99; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+    const [c, g] = mk(), [rc, rg] = mk(), [bc, bg] = mk();
+    g.fillStyle = '#2a2f33'; g.fillRect(0, 0, W, H);
+    rg.fillStyle = '#7a7a7a'; rg.fillRect(0, 0, W, H);
+    bg.fillStyle = '#808080'; bg.fillRect(0, 0, W, H);
+    // mottled paint + grime
+    for (let i = 0; i < 1400; i++) {
+      const x = rnd() * W, y = rnd() * H, r = 4 + rnd() * 40, a = rnd() * 0.07;
+      g.fillStyle = rnd() < 0.5 ? `rgba(0,0,0,${a})` : `rgba(90,100,105,${a})`; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+      rg.fillStyle = `rgba(${rnd() < 0.5 ? 40 : 200},${rnd() < 0.5 ? 40 : 200},${rnd() < 0.5 ? 40 : 200},${a * 2})`; rg.beginPath(); rg.arc(x, y, r, 0, 7); rg.fill();
+    }
+    // rain streak grime running down
+    for (let i = 0; i < 500; i++) { const x = rnd() * W, y = rnd() * H * 0.6, l = 30 + rnd() * 200;
+      const gr = g.createLinearGradient(x, y, x, y + l); gr.addColorStop(0, 'rgba(10,8,6,0.25)'); gr.addColorStop(1, 'rgba(10,8,6,0)');
+      g.fillStyle = gr; g.fillRect(x, y, 1 + rnd() * 3, l); rg.fillStyle = 'rgba(30,30,30,0.15)'; rg.fillRect(x, y, 2, l); }
+    // panel seams + rivets
+    const cols = 6, rows = 3;
+    for (let i = 0; i <= cols; i++) { const x = i * W / cols + (rnd() - 0.5) * 20; g.fillStyle = 'rgba(0,0,0,0.75)'; g.fillRect(x, 0, 3, H); bg.fillStyle = '#202020'; bg.fillRect(x, 0, 4, H);
+      for (let y = 10; y < H; y += 26) { bg.fillStyle = '#e0e0e0'; bg.beginPath(); bg.arc(x + 12, y, 3, 0, 7); bg.fill(); bg.beginPath(); bg.arc(x - 9, y, 3, 0, 7); bg.fill(); } }
+    for (let j = 1; j < rows; j++) { const y = j * H / rows; g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(0, y, W, 3); bg.fillStyle = '#202020'; bg.fillRect(0, y, W, 4); }
+    // chipped edges: bright metal scratches
+    for (let i = 0; i < 260; i++) { const x = rnd() * W, y = rnd() * H, l = 3 + rnd() * 24, a = rnd() * 3;
+      g.strokeStyle = 'rgba(150,155,160,0.5)'; g.lineWidth = 1; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+      rg.strokeStyle = 'rgba(20,20,20,0.8)'; rg.beginPath(); rg.moveTo(x, y); rg.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); rg.stroke(); }
+    // stencils
+    g.font = '900 64px "Arial Black", Impact, sans-serif'; g.fillStyle = 'rgba(210,200,170,0.55)';
+    g.fillText('K9-SEC', 40, 130); g.font = '900 40px "Arial Black", sans-serif'; g.fillText('UNIT 34', 600, 120);
+    g.fillStyle = 'rgba(200,40,30,0.6)'; g.fillRect(40, 300, 300, 26); g.fillRect(620, 300, 300, 26);
+    g.font = '700 22px monospace'; g.fillStyle = 'rgba(220,220,210,0.4)'; g.fillText('NO STEP  //  MAX LOAD 4T', 380, 450);
+    const t = (cv, srgb) => { const x = new THREE.CanvasTexture(cv); if (srgb) x.colorSpace = THREE.SRGBColorSpace; x.anisotropy = 8; return x; };
+    this._armor = { map: t(c, true), rough: t(rc), bump: t(bc) };
+    return this._armor;
+  }
+
+  hazardTex() {
+    if (this._hz) return this._hz;
+    const c = document.createElement('canvas'); c.width = 128; c.height = 64; const g = c.getContext('2d');
+    g.fillStyle = '#1a1a1a'; g.fillRect(0, 0, 128, 64); g.fillStyle = '#c98a1c';
+    for (let i = -2; i < 8; i++) { g.beginPath(); g.moveTo(i * 24, 64); g.lineTo(i * 24 + 12, 64); g.lineTo(i * 24 + 44, 0); g.lineTo(i * 24 + 32, 0); g.fill(); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; this._hz = t; return t;
+  }
+
   buildStreetLights() {
     const A = this.game.assets, scene = this.scene, U = this.game.uniforms;
     const lampKit = A.kit('street_lamp_01');
@@ -325,7 +439,8 @@ export class Level {
   buildTruck(x, z, ry) {
     const scene = this.scene, U = this.game.uniforms;
     const g = new THREE.Group();
-    const body = new THREE.MeshStandardMaterial({ color: 0x12161a, roughness: 0.38, metalness: 0.75, envMapIntensity: 1.2 });
+    const at = this.armorTex();
+    const body = new THREE.MeshStandardMaterial({ map: at.map, roughnessMap: at.rough, bumpMap: at.bump, bumpScale: 2.5, color: 0x8a949c, roughness: 1, metalness: 0.7, envMapIntensity: 1.3 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x0c0d0e, roughness: 0.8 });
     const hull = new THREE.Mesh(new RoundedBoxGeometry(7.2, 1.9, 2.6, 4, 0.25), body); hull.position.y = 1.55; g.add(hull);
     const cab = new THREE.Mesh(new RoundedBoxGeometry(2.4, 1.3, 2.4, 4, 0.3), body); cab.position.set(2.2, 2.9, 0); g.add(cab);
@@ -345,6 +460,17 @@ export class Level {
     const lb = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.14, 0.7), blue); lb.position.set(2.2, 3.62, 0.5); g.add(lb);
     const pl = new THREE.PointLight(0xff1020, 0, 14, 1.6); pl.position.set(2.2, 3.9, 0.5); g.add(pl);
     const hlL = new THREE.SpotLight(0xfff0d8, 120, 30, 0.45, 0.5, 1.5); hlL.position.set(3.7, 1.7, 0); hlL.target.position.set(12, 0, 1); g.add(hlL, hlL.target);
+    // bumper with hazard chevrons, vision slits, roof rails, mirrors, grille
+    const bump = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.42, 2.7), new THREE.MeshStandardMaterial({ map: this.hazardTex(), roughness: 0.55, metalness: 0.3 }));
+    bump.position.set(3.72, 0.95, 0); g.add(bump);
+    const grille = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.6, 1.3), new THREE.MeshStandardMaterial({ color: 0x050506, roughness: 0.4, metalness: 0.9, map: this.grateTex || (this.grateTex = makeGrateTexture()) }));
+    grille.position.set(3.62, 1.75, 0); g.add(grille);
+    const slitMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.35, 0.7, 0.8).multiplyScalar(0.9) });
+    for (const sx of [-2.6, -1.2, 0.2]) { const sl = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.08, 2.64), slitMat); sl.position.set(sx, 2.15, 0); g.add(sl); }
+    for (const rz of [-1.05, 1.05]) { const rr = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.06, 0.06), dark); rr.position.set(-0.9, 2.68, rz); g.add(rr);
+      for (let i = 0; i < 5; i++) { const pp = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.2, 0.05), dark); pp.position.set(-3.4 + i * 1.25, 2.58, rz); g.add(pp); } }
+    for (const mz of [-1.35, 1.35]) { const mi = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.32, 0.2), body); mi.position.set(3.2, 3.0, mz); g.add(mi); }
+    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1.6, 4), dark); ant.position.set(1.4, 4.2, -0.9); ant.rotation.z = 0.25; g.add(ant);
     for (const o of [hull, cab]) { o.castShadow = true; o.receiveShadow = true; }
     g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, color: new THREE.Color(1, 0.9, 0.75).multiplyScalar(5), blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -469,7 +595,7 @@ export class Level {
     // big holo billboards
     const holos = [
       [['KAIROS', 'DYNAMICS'], '#21e6ff', 24, 12.5, 7, 3.4],
-      [['OBEY THE', 'CURFEW'], '#ff2a6d', 70, 13, 8, 3.6],
+      [['OBEY THE', 'CURFEW'], '#ff2a6d', 66, 11.6, 6.4, 2.9],
       [['SYNTH', 'LIFE ∞'], '#ffb347', 126, 12, 7, 3.4],
     ];
     for (const [t, c, x, y, w, h] of holos) {
@@ -477,12 +603,6 @@ export class Level {
       add(signMesh(tex, w, h, U, { mode: 'holo', intensity: 2.2, seed: x }), x, y, FACADE_Z + 2.2);
       const pl = new THREE.PointLight(new THREE.Color(c), 30, 14, 1.6); pl.position.set(x, y - 1, FACADE_Z + 4); scene.add(pl);
     }
-    // LED ticker over the checkpoint
-    const led = ledTexture('  SECTOR 9 QUARANTINE  ///  REPORT UNREGISTERED UNITS  ///  ', { color: '#ff3b2f' });
-    led.repeat.set(0.25, 1);
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(22.6, 1.6, 0.5), new THREE.MeshStandardMaterial({ color: 0x0a0a0c, roughness: 0.5, metalness: 0.7 }));
-    frame.scale.set(0.6, 0.8, 1); add(frame, 100, 6.4, FACADE_Z + 0.5);
-    add(signMesh(led, 13.2, 0.95, U, { mode: 'led', intensity: 2.2, scroll: 0.03 }), 100, 6.4, FACADE_Z + 0.78);
     // small shop fronts glow at street level
     const shop = [['RAMEN', '#ff6a00', 4], ['24H', '#21e6ff', 47], ['PAWN', '#ff2a6d', 93], ['リペア', '#7dff6a', 142]];
     for (const [t, c, x] of shop) {

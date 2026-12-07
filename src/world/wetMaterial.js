@@ -90,7 +90,7 @@ export function makeWet(mat, { reflection = null, wetness = 1, puddles = 0.5, un
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.55, 0.53, 0.48), mk*0.8);
           roughnessFactor = mix(roughnessFactor, 0.45, mk*(1.0-puddle));
         ` : ''}
-        diffuseColor.rgb *= mix(1.0, 0.45, damp);
+        diffuseColor.rgb *= mix(1.0, 0.3, damp);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb*0.25, puddle);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         vec2 rn = rippleN(vWPos2.xz, rainTime) * rainAmt * puddle;
@@ -105,9 +105,9 @@ export function makeWet(mat, { reflection = null, wetness = 1, puddles = 0.5, un
           vec3 wn = (vec4(normal, 0.0) * viewMatrix).xyz;
           vec2 ruv = vReflUv.xy / vReflUv.w + wn.xz * vec2(0.06, 0.12) * (1.0 - puddle*0.6);
           float rough = clamp(roughnessFactor, 0.0, 1.0);
-          float lod = rough * 5.0;
+          float lod = rough * 3.2;
           vec3 rc = vec3(0.0); float ws = 0.0;
-          float streak = 0.02 + rough * 0.09;
+          float streak = 0.035 + rough * 0.16;
           for (int i = -4; i <= 4; i++) {
             float fi = float(i)/4.0; float w = 1.0 - abs(fi)*0.7;
             rc += textureLod(tReflect, ruv + vec2(0.0, fi*streak), lod).rgb * w; ws += w;

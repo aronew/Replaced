@@ -100,6 +100,7 @@ export class Player extends Actor {
       // slide-kick trips enemies
       for (const e of g.enemies) if (!e.dead && !e.tripped && Math.abs(e.x - (this.x + this.facing * 0.6)) < 0.7 && Math.abs(e.y - this.y) < 1) { e.trip(this); }
       const blocked = this.blockedAbove();
+      if (blocked && Math.abs(this.vx) < 3.5) this.vx = this.facing * 3.5; // crawl out from under low cover
       if ((this.stateT > 0.6 && !blocked) || (Math.abs(this.vx) < 1.2 && !blocked)) { this.state = 'move'; this.h = 1.8; }
       if (input.pressed('jump') && !blocked) { this.state = 'move'; this.h = 1.8; this.vy = JUMP * 0.95; this.vx = this.facing * RUN * 1.25; g.audio.jump(); }
     } else if (this.state === 'roll') {
@@ -124,8 +125,8 @@ export class Player extends Actor {
       }
       if (!input.held('jump') && this.vy > 0) this.vy -= 30 * dt; // variable height
       // slide
-      if (input.pressed('slide') && this.onGround && Math.abs(this.vx) > 3 && !busy) {
-        this.state = 'slide'; this.stateT = 0; this.vx = this.facing * Math.max(Math.abs(this.vx) * 1.35, 10); this.action = null; g.audio.slide();
+      if (input.pressed('slide') && this.onGround && (Math.abs(this.vx) > 3 || Math.abs(mx) > 0.5) && !busy) {
+        this.state = 'slide'; this.stateT = 0; this.h = 0.9; if (Math.abs(mx) > 0.5) this.facing = Math.sign(mx); this.vx = this.facing * Math.max(Math.abs(this.vx) * 1.35, 10); this.action = null; g.audio.slide();
       }
       if (input.pressed('roll') && this.onGround && !busy) {
         this.state = 'roll'; this.stateT = 0; this.iframes = 0.45; this.play(ROLL, { lock: true }); g.audio.roll();

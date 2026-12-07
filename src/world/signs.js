@@ -79,3 +79,47 @@ export function signMesh(tex, width, height, uniforms, { mode = 'neon', intensit
   m.userData.emissiveSign = true;
   return m;
 }
+
+/**
+ * Long dot-matrix LED ticker. The text is rasterised once at `rows` px tall and repeats every
+ * texture width along the panel, so a 100 m panel stays crisp and the scroll is seamless.
+ */
+export function tickerMesh(text, len, height, uniforms, { color = '#ffb347', rows = 18, intensity = 2.4, scroll = 1.2, dim = 0.08 } = {}) {
+  const c = document.createElement('canvas');
+  const g0 = c.getContext('2d');
+  const font = `900 ${Math.round(rows * 0.82)}px "Arial Black", Impact, sans-serif`;
+  g0.font = font;
+  const tw = Math.ceil(g0.measureText(text).width) + rows * 2;
+  c.width = tw; c.height = rows;
+  const g = c.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, tw, rows);
+  g.font = font; g.textBaseline = 'middle'; g.fillStyle = '#fff';
+  g.fillText(text, rows, rows / 2 + 1);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping; tex.minFilter = tex.magFilter = THREE.NearestFilter; tex.generateMipmaps = false;
+  const cols = Math.round(len / height * rows);
+  const mat = new THREE.ShaderMaterial({
+    fog: false,
+    uniforms: { map: { value: tex }, time: uniforms.time, cols: { value: cols }, rows: { value: rows }, texW: { value: tw }, col: { value: new THREE.Color(color) }, intensity: { value: intensity }, scroll: { value: scroll }, dim: { value: dim } },
+    vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+    fragmentShader: /* glsl */`
+      uniform sampler2D map; uniform float time, cols, rows, texW, intensity, scroll, dim; uniform vec3 col; varying vec2 vUv;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
+      void main(){
+        vec2 g = vUv * vec2(cols, rows);
+        vec2 cell = floor(g); vec2 f = fract(g) - 0.5;
+        float sx = cell.x + floor(time * scroll * rows);
+        float on = texture2D(map, vec2((mod(sx, texW) + 0.5) / texW, (cell.y + 0.5) / rows)).r;
+        float d = length(f);
+        float led = smoothstep(0.46, 0.18, d);
+        float halo = smoothstep(0.5, 0.0, d) * 0.35;
+        float var = 0.82 + 0.18 * h(cell);
+        float flick = 0.94 + 0.06 * sin(time * 47.0 + cell.y);
+        vec3 c = col * (on * (led + halo) * intensity * var * flick + led * dim * 0.35);
+        gl_FragColor = vec4(c, 1.0);
+      }`,
+  });
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(len, height), mat);
+  m.userData.emissiveSign = true;
+  return m;
+}

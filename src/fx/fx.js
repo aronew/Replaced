@@ -129,9 +129,10 @@ export class FX {
       uniforms: { color: { value: color }, fade: { value: 1 } },
       vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
       fragmentShader: `uniform vec3 color; uniform float fade; varying vec2 vUv;
-        void main(){ float age = vUv.x; float a = pow(1.0 - age, 2.2) * smoothstep(0.0, 0.5, vUv.y);
-          float core = smoothstep(0.75, 1.0, vUv.y);
-          vec3 c = color * (0.8 + core * 3.2) * a + vec3(1.0) * core * a * 1.4 * (1.0-age);
+        void main(){ float age = vUv.x; float a = pow(1.0 - age, 2.6) * smoothstep(0.3, 0.9, vUv.y);
+          float core = smoothstep(0.88, 1.0, vUv.y);
+          float streaks = 0.75 + 0.25 * sin(vUv.y * 60.0 + age * 9.0);
+          vec3 c = color * (0.32 + core * 2.2) * a * streaks + vec3(1.0) * core * a * 0.7 * (1.0-age) * (1.0-age);
           gl_FragColor = vec4(c * fade, 1.0); }`,
     });
     const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.renderOrder = 9;
