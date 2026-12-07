@@ -1,0 +1,81 @@
+import * as THREE from 'three';
+
+/** Neon / LED / holographic signage built from canvas textures with animated shaders. */
+export function neonTexture(lines, { w = 1024, h = 256, color = '#ff2a6d', font = '900 150px "Arial Black", Impact, sans-serif', glow = 30, bg = null, vertical = false } = {}) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  if (bg) { g.fillStyle = bg; g.fillRect(0, 0, w, h); }
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = font;
+  const arr = Array.isArray(lines) ? lines : [lines];
+  const lh = h / arr.length;
+  if (vertical) {
+    const chars = arr[0].split('');
+    const step = h / chars.length;
+    chars.forEach((ch, i) => {
+      g.shadowColor = color; g.shadowBlur = glow; g.fillStyle = color; g.fillText(ch, w / 2, step * (i + 0.5));
+      g.shadowBlur = 0; g.fillStyle = '#fff'; g.globalAlpha = 0.9; g.fillText(ch, w / 2, step * (i + 0.5)); g.globalAlpha = 1;
+    });
+  } else arr.forEach((t, i) => {
+    g.shadowColor = color; g.shadowBlur = glow; g.fillStyle = color; g.fillText(t, w / 2, lh * (i + 0.5));
+    g.shadowBlur = glow * 0.3; g.fillText(t, w / 2, lh * (i + 0.5));
+    g.shadowBlur = 0; g.fillStyle = 'rgba(255,255,255,0.85)'; g.fillText(t, w / 2, lh * (i + 0.5));
+  });
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+
+export function ledTexture(text, { w = 4096, h = 160, color = '#ffb347' } = {}) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+  g.font = `900 ${h * 0.78}px "Arial Black", Impact, sans-serif`; g.textBaseline = 'middle'; g.fillStyle = color;
+  g.fillText(text, 20, h / 2);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping;
+  return t;
+}
+
+/** Emissive sign plane. mode: 'neon' (flicker), 'led' (dot matrix scroll), 'holo' (scanlines, jitter, transparent) */
+export function signMesh(tex, width, height, uniforms, { mode = 'neon', intensity = 3, tint = new THREE.Color(1, 1, 1), scroll = 0, flicker = 0.08, seed = Math.random() } = {}) {
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: mode !== 'holo', blending: mode === 'holo' ? THREE.AdditiveBlending : THREE.NormalBlending,
+    side: THREE.DoubleSide, fog: false,
+    uniforms: { map: { value: tex }, time: uniforms.time, intensity: { value: intensity }, tint: { value: tint }, scroll: { value: scroll }, flick: { value: flicker }, seed: { value: seed }, aspect: { value: width / height } },
+    vertexShader: `varying vec2 vUv; varying vec3 vW; void main(){ vUv=uv; vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+    fragmentShader: /* glsl */`
+      uniform sampler2D map; uniform float time, intensity, scroll, flick, seed, aspect; uniform vec3 tint; varying vec2 vUv; varying vec3 vW;
+      float h(float x){ return fract(sin(x*91.3)*43758.5); }
+      void main(){
+        vec2 uv = vUv;
+        ${mode === 'led' ? `
+          uv.x = fract(uv.x * 0.3 + time * scroll);
+          vec2 grid = vec2(aspect * 22.0, 22.0);
+          vec2 cell = floor(uv * grid) + 0.5; vec2 f = fract(uv*grid) - 0.5;
+          vec3 c = texture2D(map, cell/grid).rgb;
+          float dotm = smoothstep(0.5, 0.25, length(f));
+          vec3 col = c * dotm * intensity + c * 0.15;
+          float a = 1.0;
+        ` : mode === 'holo' ? `
+          float jit = step(0.97, h(floor(time*12.0)+seed)) * (h(floor(vUv.y*30.0)+floor(time*20.0)) - 0.5) * 0.06;
+          uv.x += jit;
+          vec4 t = texture2D(map, uv);
+          float scan = 0.65 + 0.35 * sin(vUv.y * 220.0 - time * 8.0);
+          float band = smoothstep(0.0, 0.05, fract(vUv.y*0.7 - time*0.25)) ;
+          vec3 col = t.rgb * tint * intensity * scan * (0.75 + 0.25*band);
+          col *= 0.85 + 0.15*sin(time*31.0 + seed*10.0);
+          float a = t.a;
+          col *= a;
+        ` : `
+          vec4 t = texture2D(map, uv);
+          float f = 1.0;
+          float r = h(floor(time*15.0) + seed*100.0);
+          if (r < flick) f = 0.15 + 0.5*h(time);
+          vec3 col = t.rgb * tint * intensity * f;
+          float a = t.a;
+        `}
+        gl_FragColor = vec4(col, a);
+      }`,
+  });
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(width, height), mat);
+  m.userData.emissiveSign = true;
+  return m;
+}

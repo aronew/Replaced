@@ -1,0 +1,44 @@
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: 'Rajdhani', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; color: #e8eef2; }
+#app canvas { display: block; width: 100vw; height: 100vh; }
+#hud { position: fixed; inset: 0; pointer-events: none; user-select: none; letter-spacing: 0.12em; }
+.vitals { position: absolute; left: 3.2vw; bottom: 4.2vh; display: flex; align-items: center; gap: 18px; transition: opacity .4s; }
+.vitals .name { font-size: 12px; opacity: .65; font-weight: 600; }
+.vitals .name b { color: #6fe7ff; font-weight: 700; }
+.bar { position: relative; width: 240px; height: 4px; background: rgba(255,255,255,.08); clip-path: polygon(0 0, 100% 0, 97% 100%, 0 100%); }
+.bar i, .bar s { position: absolute; left: 0; top: 0; bottom: 0; }
+.bar i { background: linear-gradient(90deg, #e9f6ff, #6fe7ff); box-shadow: 0 0 12px #6fe7ff; z-index: 2; }
+.bar s { background: #ff3b3b; opacity: .8; z-index: 1; }
+.ammo { display: flex; align-items: baseline; gap: 6px; }
+.ammo .n { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ammo .lbl { font-size: 10px; opacity: .5; }
+.combo { position: absolute; right: 4vw; top: 12vh; text-align: right; opacity: 0; transform: translateX(20px); transition: all .2s; }
+.combo.on { opacity: 1; transform: none; }
+.combo .cnt { font-size: 64px; font-weight: 800; line-height: 1; color: #fff; text-shadow: 0 0 18px rgba(255,59,59,.7); font-style: italic; }
+.combo .lbl { font-size: 11px; opacity: .6; }
+.popups { position: absolute; left: 50%; top: 26%; transform: translateX(-50%); }
+.pop { font-size: 42px; font-weight: 800; font-style: italic; letter-spacing: .3em; text-align: center; animation: pop 1.4s ease-out forwards; text-shadow: 0 0 24px currentColor; white-space: nowrap; }
+@keyframes pop { 0% { opacity: 0; transform: scale(1.8); filter: blur(6px);} 12% { opacity: 1; transform: scale(1); filter: blur(0);} 75% { opacity: 1;} 100% { opacity: 0; transform: translateY(-20px);} }
+.prompt { position: absolute; transform: translate(-50%, -100%); display: flex; align-items: center; gap: 8px; opacity: 0; transition: opacity .15s; font-size: 12px; font-weight: 700; color: #ff5a5a; }
+.prompt.on { opacity: 1; }
+.prompt kbd, .keys kbd { display: inline-block; min-width: 18px; padding: 2px 6px; border: 1px solid currentColor; border-radius: 3px; text-align: center; font-family: inherit; font-size: 11px; }
+.prompt kbd { background: rgba(255,40,40,.15); box-shadow: 0 0 14px rgba(255,40,40,.6); animation: blink .6s infinite alternate; }
+@keyframes blink { to { box-shadow: 0 0 2px rgba(255,40,40,.3); } }
+.obj { position: absolute; left: 3.2vw; top: 4.5vh; font-size: 11px; opacity: .55; }
+.kills { position: absolute; right: 3.2vw; bottom: 4.2vh; font-size: 11px; opacity: .55; }
+.kills span { font-size: 18px; font-weight: 700; }
+#hud.cine .vitals, #hud.cine .obj, #hud.cine .kills, #hud.cine .combo { opacity: 0; }
+.title { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 30%, rgba(0,0,0,.65)); }
+#hud.titlemode .title { display: flex; }
+#hud.titlemode .vitals, #hud.titlemode .obj, #hud.titlemode .kills { opacity: 0; }
+.title h1 { margin: 0; font-size: min(9vw, 120px); font-weight: 300; letter-spacing: .32em; line-height: 1; text-shadow: 0 0 40px rgba(111,231,255,.35); }
+.title h1 em { font-style: normal; font-weight: 800; color: #ff3b3b; text-shadow: 0 0 40px rgba(255,59,59,.6); margin-left: .2em; }
+.title .sub { font-size: 12px; opacity: .6; letter-spacing: .5em; margin-top: 18px; }
+.title .start { margin-top: 8vh; font-size: 13px; letter-spacing: .6em; animation: blink2 1.2s infinite; }
+@keyframes blink2 { 50% { opacity: .2; } }
+.title .keys { margin-top: 4vh; display: grid; grid-template-columns: repeat(4, auto); gap: 10px 28px; font-size: 11px; opacity: .7; }
+.dead, .win { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; background: rgba(20,0,0,.35); }
+#hud.isdead .dead, #hud.iswin .win { display: flex; }
+.dead h2, .win h2 { font-size: 64px; letter-spacing: .4em; font-weight: 300; margin: 0; }
+.dead h2 { color: #ff3b3b; }
+.dead p, .win p { letter-spacing: .4em; opacity: .7; font-size: 13px; }
+.nohud #hud { display: none; }

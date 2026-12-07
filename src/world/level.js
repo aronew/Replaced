@@ -1,0 +1,489 @@
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { Batcher } from '../engine/assets.js';
+import { makeWet } from './wetMaterial.js';
+import { buildCity } from './city.js';
+import { neonTexture, ledTexture, signMesh } from './signs.js';
+
+export const LEVEL_MIN = -6, LEVEL_MAX = 168;
+const FACADE_Z = -11.2;
+
+export class Level {
+  constructor(game) {
+    this.game = game;
+    this.scene = game.scene;
+    this.solids = [];        // {x0,x1,y0,y1, oneWay, ledge}
+    this.spawns = [];
+    this.lamps = [];         // Vector4 for rain lighting
+    this.lampColors = [];
+    this.dynamic = [];       // objects with update(dt,t)
+    this.strobes = [];
+  }
+
+  solid(x0, x1, y0, y1, opts = {}) { const s = { x0, x1, y0, y1, oneWay: false, ledge: true, ...opts }; this.solids.push(s); return s; }
+
+  build() {
+    const g = this.game, A = g.assets, U = g.uniforms, scene = this.scene;
+    const refl = g.reflection;
+
+    // -------- ground: road + sidewalk
+    const asph = A.textures.asphalt_02, conc = A.textures.concrete_wall_008, rust = A.textures.rusty_metal_02, plate = A.textures.metal_plate;
+    const tiled = (set, rx, ry) => {
+      const o = {}; for (const k in set) if (set[k]) { o[k] = set[k].clone(); o[k].repeat.set(rx, ry); o[k].needsUpdate = true; } return o;
+    };
+    const roadLen = LEVEL_MAX - LEVEL_MIN + 160;
+    const at = tiled(asph, roadLen / 4, 24 / 4);
+    const roadMat2 = null;
+    const roadMat = makeWet(new THREE.MeshStandardMaterial({
+      map: at.map, normalMap: at.normalMap, roughnessMap: at.arm, metalnessMap: at.arm, aoMap: at.arm, metalness: 0, roughness: 0.9, color: 0x8a8a90,
+      normalScale: new THREE.Vector2(0.7, 0.7),
+    }), { reflection: refl, wetness: 1, puddles: 0.62, uniforms: U, markings: true });
+    roadMat.metalness = 0.0;
+    const road = new THREE.Mesh(new THREE.PlaneGeometry(roadLen, 24), roadMat);
+    road.rotation.x = -Math.PI / 2; road.position.set((LEVEL_MIN + LEVEL_MAX) / 2, 0, 5.9);
+    road.receiveShadow = true; scene.add(road);
+    this.reflectSurfaces = [road];
+
+    const ct = tiled(conc, roadLen / 3, 5.5 / 3);
+    const walkMat = makeWet(new THREE.MeshStandardMaterial({ map: ct.map, normalMap: ct.normalMap, roughnessMap: ct.arm, aoMap: ct.arm, color: 0x6c6a70, roughness: 1 }),
+      { reflection: refl, wetness: 0.9, puddles: 0.35, uniforms: U });
+    const walk = new THREE.Mesh(new THREE.BoxGeometry(roadLen, 0.18, 5.4), walkMat);
+    walk.position.set((LEVEL_MIN + LEVEL_MAX) / 2, 0.09, -8.8); walk.receiveShadow = true; scene.add(walk); this.reflectSurfaces.push(walk);
+    const curb = new THREE.Mesh(new THREE.BoxGeometry(roadLen, 0.2, 0.3), new THREE.MeshStandardMaterial({ color: 0x4a4a50, roughness: 0.4, map: ct.map }));
+    curb.position.set((LEVEL_MIN + LEVEL_MAX) / 2, 0.1, -6.1); curb.receiveShadow = true; scene.add(curb);
+
+    // -------- facade buildings (kit)
+    this.buildFacades();
+
+    // -------- distant city
+    buildCity(scene, U, LEVEL_MIN, LEVEL_MAX);
+
+    // -------- monorail beam + train
+    this.buildMonorail();
+
+    // -------- props & lights
+    this.buildStreetLights();
+    this.buildProps();
+
+    // -------- traversal structures
+    this.buildTraversal(rust, plate);
+
+    // -------- signage
+    this.buildSigns();
+
+    // -------- foreground silhouettes (blurred by DOF)
+    this.buildForeground();
+
+    // -------- enemy spawns
+    this.spawns.push(
+      { x: 22, type: 'rifle' }, { x: 27, type: 'blade' },
+      { x: 37, type: 'rifle' },
+      { x: 60, y: 5.25, type: 'blade' }, { x: 72, y: 5.25, type: 'rifle' },
+      { x: 98, type: 'blade' }, { x: 104, type: 'rifle' }, { x: 108, type: 'blade' },
+      { x: 128, type: 'rifle' }, { x: 132, type: 'blade' }, { x: 138, type: 'heavy' }, { x: 145, type: 'rifle' }, { x: 150, type: 'blade' },
+    );
+  }
+
+  buildFacades() {
+    const A = this.game.assets, scene = this.scene;
+    const apt = A.kit('apt'), fac = A.kit('factory');
+    const bat = new Batcher();
+    const glassBat = [];
+    const m = new THREE.Matrix4();
+    let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const place = (kit, name, x, y, z, color) => {
+      const p = kit[name]; if (!p) return null;
+      m.makeTranslation(x - p.box.min.x, y - p.box.min.y, z);
+      bat.add(p, m, color);
+      return p;
+    };
+    const windows = ['window_centered_large_01', 'window_centered_double_01', 'window_centered_small_01', 'window_offset_small_01', 'window_centered_large_02', 'window_centered_double_02'];
+    const blocks = [];
+    // apartment blocks alternate with factory blocks
+    let x = LEVEL_MIN - 30;
+    let bi = 0;
+    while (x < LEVEL_MAX + 30) {
+      const kind = bi % 3 === 1 ? 'factory' : 'apt';
+      const cols = 4 + Math.floor(rnd() * 4);
+      const floors = 4 + Math.floor(rnd() * 3);
+      const z = FACADE_Z - (bi % 2) * 0.8;
+      blocks.push({ x, cols, floors, kind, z });
+      for (let c = 0; c < cols; c++) {
+        const cx = x + c * 3;
+        for (let f = 0; f < floors; f++) {
+          const y = 0.18 + f * 3;
+          if (kind === 'apt') {
+            if (f === 0) {
+              place(apt, rnd() < 0.5 ? 'wall_door_centered_large_01' : 'wall_standard_standard_01', cx, y, z);
+              continue;
+            }
+            const wn = windows[Math.floor(rnd() * windows.length)];
+            const p = place(apt, 'wall_' + wn, cx, y, z);
+            const lit = rnd();
+            const col = lit < 0.68 ? new THREE.Color(0.004, 0.004, 0.006) : lit < 0.9 ? new THREE.Color(1.0, 0.5, 0.22).multiplyScalar(0.25 + rnd() ** 2 * 1.4) : lit < 0.96 ? new THREE.Color(0.3, 0.55, 1.0).multiplyScalar(0.2 + rnd() * 0.8) : new THREE.Color(1.0, 0.2, 0.5).multiplyScalar(0.6);
+            if (apt[wn] && p) { m.makeTranslation(cx - p.box.min.x, y - p.box.min.y, z); bat.add(apt[wn], m, col); }
+          } else {
+            if (f === 0) { place(fac, rnd() < 0.5 ? 'wall_garage_door_01' : 'wall_standard_standard_01', cx, y, z) || place(fac, 'wall_standard_standard_01', cx, y, z); continue; }
+            const ok = place(fac, 'wall_window_tall_large_03', cx, y, z) || place(fac, 'wall_standard_standard_01', cx, y, z);
+            const wp = fac['window_tall_large_03'];
+            if (wp && ok) { const lit = rnd(); m.makeTranslation(cx - ok.box.min.x, y - ok.box.min.y, z); bat.add(wp, m, lit < 0.7 ? new THREE.Color(0.003, 0.003, 0.004) : new THREE.Color(0.6, 0.85, 0.7).multiplyScalar(0.05 + rnd() ** 2 * 0.35)); }
+          }
+        }
+        // cornice + crown
+        const topY = 0.18 + floors * 3;
+        if (kind === 'apt') { place(apt, 'crown_standard_standard_01', cx, topY, z); place(apt, 'cornice_standard_standard_01', cx, 3.18, z); }
+        else place(fac, 'cornice02_standard_standard_01', cx, topY - 0.2, z);
+      }
+      // side wall returns so the block reads as a volume
+      x += cols * 3 + (rnd() < 0.4 ? 2.5 : 0);
+      bi++;
+    }
+    const glassify = (mat) => {
+      if (!/glass/i.test(mat.name)) {
+        const mm = mat.clone();
+        mm.color = mm.color.clone().multiplyScalar(0.3); mm.envMapIntensity = 0.5;
+        return mm;
+      }
+      const gm = new THREE.MeshStandardMaterial({ color: 0x0a0c10, roughness: 0.12, metalness: 0.9, emissive: 0xffffff, emissiveIntensity: 1.0, envMapIntensity: 0.12 });
+      gm.onBeforeCompile = (sh) => {
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldP = (modelMatrix * instanceMatrix * vec4(transformed,1.0)).xyz;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;')
+          .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+            #if defined(USE_COLOR)
+              float blinds = 0.6 + 0.4*step(0.35, fract(vWorldP.y*9.0));
+              float grad = 0.55 + 0.45*smoothstep(0.0, 1.0, fract(vWorldP.y/3.0 + 0.2));
+              float curtain = smoothstep(0.2, 0.5, abs(fract(vWorldP.x/3.0) - 0.5)*2.0);
+              totalEmissiveRadiance = vColor.rgb * blinds * grad * mix(1.0, 0.35, curtain) * 1.4;
+            #endif
+            diffuseColor.rgb = vec3(0.02);`);
+      };
+      return gm;
+    };
+    const grp = new THREE.Group(); scene.add(grp);
+    bat.build(grp, { receiveShadow: true, materialOverride: glassify });
+    this.blocks = blocks;
+
+    // back fill: dark mass behind facades so sky doesn't show through gaps
+    const back = new THREE.Mesh(new THREE.BoxGeometry(LEVEL_MAX - LEVEL_MIN + 120, 40, 2), new THREE.MeshStandardMaterial({ color: 0x07070a, roughness: 0.9 }));
+    back.position.set((LEVEL_MIN + LEVEL_MAX) / 2, 20, FACADE_Z - 3.5); scene.add(back);
+
+    // fire escapes on a few blocks
+    const fe = A.kit('fire_escape');
+    const febat = new Batcher();
+    for (const b of blocks) {
+      if (b.kind !== 'apt' || b.x < LEVEL_MIN - 10) continue;
+      const fx = b.x + Math.min(b.cols - 2, 2) * 3 + 3;
+      for (let f = 1; f < b.floors; f++) {
+        const y = 0.18 + f * 3 + 0.1;
+        for (const n of ['modular_fire_escape_platform_middle', 'modular_fire_escape_railing_middle', 'modular_fire_escape_stairs']) {
+          const p = fe[n]; if (!p) continue;
+          const yy = n.includes('stairs') ? y - 3.0 : n.includes('railing') ? y + 0.05 : y - 0.75;
+          m.makeTranslation(fx - (p.box.min.x + p.box.max.x) / 2, yy - p.box.min.y, b.z + 0.25 - p.box.min.z);
+          if (n.includes('stairs') && f === 1) continue;
+          febat.add(p, m);
+        }
+      }
+    }
+    febat.build(grp, { castShadow: true });
+  }
+
+  buildMonorail() {
+    const U = this.game.uniforms, scene = this.scene;
+    const beamMat = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.6, metalness: 0.4 });
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(LEVEL_MAX - LEVEL_MIN + 300, 1.2, 2.2), beamMat);
+    beam.position.set((LEVEL_MIN + LEVEL_MAX) / 2, 22, -24); scene.add(beam);
+    for (let x = LEVEL_MIN - 140; x < LEVEL_MAX + 140; x += 26) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(1.6, 22, 1.6), beamMat); p.position.set(x, 11, -24); scene.add(p);
+      const l = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.12, 2.3), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.15, 0.1).multiplyScalar(6) }));
+      l.position.set(x, 21.3, -24); scene.add(l);
+    }
+    // train: line of cars with lit windows
+    const train = new THREE.Group();
+    const carMat = new THREE.MeshStandardMaterial({ color: 0x22252c, roughness: 0.35, metalness: 0.7 });
+    const winMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.8, 0.9, 1.0).multiplyScalar(2.5) });
+    for (let i = 0; i < 5; i++) {
+      const c = new THREE.Mesh(new RoundedBoxGeometry(13.5, 2.6, 2.8, 3, 0.5), carMat); c.position.x = i * 14; train.add(c);
+      const w = new THREE.Mesh(new THREE.BoxGeometry(12, 0.6, 2.85), winMat); w.position.set(i * 14, 0.3, 0); train.add(w);
+    }
+    const head = new THREE.PointLight(0xaaccff, 0, 30); train.add(head);
+    train.position.set(-200, 24, -24); scene.add(train);
+    let tx = -200;
+    this.dynamic.push({ update: (dt) => { tx += dt * 32; if (tx > LEVEL_MAX + 260) tx = LEVEL_MIN - 280; train.position.x = tx; } });
+  }
+
+  buildStreetLights() {
+    const A = this.game.assets, scene = this.scene, U = this.game.uniforms;
+    const lampKit = A.kit('street_lamp_01');
+    const lp = lampKit['street_lamp_01'];
+    const coneMat = (color) => new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      uniforms: { color: { value: new THREE.Color(color) }, time: U.time, rain: U.rain },
+      vertexShader: `varying vec3 vN; varying vec3 vV; varying float vH; varying vec3 vW;
+        void main(){ vH = uv.y; vec4 w = modelMatrix*vec4(position,1.); vW = w.xyz; vN = normalize(mat3(modelMatrix)*normal); vV = normalize(cameraPosition - w.xyz); gl_Position = projectionMatrix*viewMatrix*w; }`,
+      fragmentShader: `uniform vec3 color; uniform float time, rain; varying vec3 vN; varying vec3 vV; varying float vH; varying vec3 vW;
+        float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+        float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+        void main(){ float edge = pow(abs(dot(vN, vV)), 1.6);
+          float fall = pow(vH, 1.5);
+          float dust = 0.6 + 0.4*n(vW.xy*1.5 + vec2(0.0, time*0.8)) ;
+          float streaks = 0.8 + 0.4*n(vec2(vW.x*14.0, vW.y*0.6 + time*9.0)) * rain;
+          gl_FragColor = vec4(color * edge * fall * dust * streaks * 0.22, 1.0); }`,
+    });
+    const glowTex = (() => {
+      const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+      const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64); grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(0.2, 'rgba(255,255,255,0.35)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grd; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c);
+    })();
+    this.glowTex = glowTex;
+    const lampXs = [];
+    for (let x = LEVEL_MIN + 4; x < LEVEL_MAX; x += 17) lampXs.push(x);
+    lampXs.forEach((x, i) => {
+      const z = -6.6;
+      const grp = new THREE.Group();
+      if (lp) for (const part of lp.parts) {
+        const mat = part.material.clone();
+        if (/bulb|glass/i.test(mat.name)) { mat.emissive = new THREE.Color(1.0, 0.7, 0.4); mat.emissiveIntensity = 6; }
+        const mesh = new THREE.Mesh(part.geometry, mat); mesh.castShadow = true; grp.add(mesh);
+      }
+      // the kit lamp is ~3.9m; scale up to a proper street light
+      grp.scale.setScalar(1.55);
+      grp.position.set(x, 0.18, z); grp.rotation.y = Math.PI / 2 * 0; scene.add(grp);
+      const box = new THREE.Box3().setFromObject(grp);
+      const headPos = new THREE.Vector3(x + (box.max.x - x) * 0.85, box.max.y - 0.25, z + 0.2);
+      const warm = i % 4 === 2 ? new THREE.Color(0.55, 0.85, 1.0) : new THREE.Color(1.0, 0.62, 0.3);
+      const spot = new THREE.SpotLight(warm, 160, 20, 0.7, 0.65, 1.7);
+      spot.position.copy(headPos); spot.target.position.set(headPos.x, 0, headPos.z + 1.5);
+      spot.castShadow = i % 2 === 0; spot.shadow.mapSize.set(1024, 1024); spot.shadow.bias = -0.0004; spot.shadow.radius = 4;
+      scene.add(spot, spot.target);
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(3.6, headPos.y, 32, 1, true), coneMat(warm));
+      cone.position.set(headPos.x, headPos.y / 2, headPos.z + 0.6); cone.renderOrder = 8; scene.add(cone);
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: warm.clone().multiplyScalar(1.6), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+      glow.scale.set(1.0, 1.0, 1); glow.position.copy(headPos).add(new THREE.Vector3(0, -0.1, 0.3)); scene.add(glow);
+      this.lamps.push(new THREE.Vector4(headPos.x, headPos.y, headPos.z, 3.0));
+      this.lampColors.push(warm);
+    });
+  }
+
+  buildProps() {
+    const A = this.game.assets, scene = this.scene;
+    const put = (key, name, x, y, z, ry = 0, s = 1, solid = null) => {
+      const kit = A.kit(key); const names = name ? [name] : Object.keys(kit);
+      const grp = new THREE.Group();
+      for (const n of names) { const p = kit[n]; if (!p) continue; for (const part of p.parts) { const mesh = new THREE.Mesh(part.geometry, part.material); mesh.castShadow = true; mesh.receiveShadow = true; grp.add(mesh); } }
+      grp.position.set(x, y, z); grp.rotation.y = ry; grp.scale.setScalar(s); scene.add(grp);
+      return grp;
+    };
+    // sidewalk clutter
+    const clutter = [
+      ['metal_trash_can', 'metal_trash_can', 6, -9.1], ['trashbag', null, 7.2, -9.5], ['utility_box_01', null, 13, -10.7],
+      ['exterior_aircon_unit', 'exterior_aircon_unit_rusted', 18, -10.9], ['fire_hydrant', null, 31, -6.7], ['barrel_stove', null, 44, -8.3],
+      ['metal_trash_can', 'metal_trash_can_rust', 53, -9.8], ['trashbag', null, 54, -10.2], ['utility_box_02', null, 66, -10.7],
+      ['old_tyre', null, 75, -8.8], ['cardboard_box_01', null, 92, -10.1], ['Barrel_01', null, 112, -9.3], ['security_light', null, 118, -11.2],
+      ['trashbag', null, 125, -9.9], ['fire_hydrant', null, 141, -6.7], ['utility_box_01', null, 156, -10.7],
+    ];
+    for (const [k, n, x, z] of clutter) put(k, n, x, 0.18, z, (x * 0.37) % 1);
+    // aircons on facades
+    for (const b of this.blocks) for (let f = 1; f < b.floors; f += 2) {
+      if ((b.x * 7 + f) % 3 < 1) continue;
+      put('exterior_aircon_unit', 'exterior_aircon_unit', b.x + 1.5 + ((f * 5) % b.cols) * 3, 0.5 + f * 3, b.z + 0.25, 0, 1);
+    }
+    // parked covered cars on the far lane (z behind play plane)
+    put('covered_car', null, 16, 0, -4.4, Math.PI / 2);
+    put('covered_car', null, 117, 0, -4.4, Math.PI / 2 + 0.05);
+    // concrete barriers in the play lane (cover / vault)
+    for (const x of [33, 96, 125]) {
+      const grp = put('concrete_road_barrier', null, x, 0, 0, 0, 1.15);
+      this.solid(x - 0.9, x + 0.9, 0, 0.95);
+    }
+    put('concrete_road_barrier_02', null, 30, 0, -2.6, 0.2);
+    put('concrete_road_barrier_02', null, 120, 0, 1.6, -0.1);
+    put('water_manhole_cover', null, 12, 0.005, 1.5);
+    put('water_manhole_cover', null, 101, 0.005, -1.2);
+    // armored checkpoint trucks
+    this.buildTruck(103, -3.2, 0);
+    this.buildTruck(134, -3.6, 0.15);
+  }
+
+  buildTruck(x, z, ry) {
+    const scene = this.scene, U = this.game.uniforms;
+    const g = new THREE.Group();
+    const body = new THREE.MeshStandardMaterial({ color: 0x2a2f2c, roughness: 0.55, metalness: 0.6 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x0c0d0e, roughness: 0.8 });
+    const hull = new THREE.Mesh(new RoundedBoxGeometry(7.2, 1.9, 2.6, 4, 0.25), body); hull.position.y = 1.55; g.add(hull);
+    const cab = new THREE.Mesh(new RoundedBoxGeometry(2.4, 1.3, 2.4, 4, 0.3), body); cab.position.set(2.2, 2.9, 0); g.add(cab);
+    const win = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.5, 2.0), new THREE.MeshStandardMaterial({ color: 0x050608, roughness: 0.05, metalness: 1 })); win.position.set(3.42, 3.0, 0); g.add(win);
+    for (const wx of [-2.4, -0.6, 2.4]) for (const wz of [-1.2, 1.2]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.5, 24), dark); w.rotation.x = Math.PI / 2; w.position.set(wx, 0.62, wz); g.add(w);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.52, 12), body); hub.rotation.x = Math.PI / 2; hub.position.copy(w.position); g.add(hub);
+    }
+    // armor ribs
+    for (let i = 0; i < 6; i++) { const r = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.6, 2.7), body); r.position.set(-3 + i * 1.0, 1.6, 0); g.add(r); }
+    // headlights + light bar
+    const hl = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.95, 0.85).multiplyScalar(12) });
+    for (const hz of [-0.9, 0.9]) { const h = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.18, 0.4), hl); h.position.set(3.62, 1.7, hz); g.add(h); }
+    const red = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.05, 0.05).multiplyScalar(10) });
+    const blue = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.1, 0.3, 1).multiplyScalar(10) });
+    const lr = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.14, 0.7), red); lr.position.set(2.2, 3.62, -0.5); g.add(lr);
+    const lb = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.14, 0.7), blue); lb.position.set(2.2, 3.62, 0.5); g.add(lb);
+    const pl = new THREE.PointLight(0xff1020, 0, 14, 1.6); pl.position.set(2.2, 3.9, 0.5); g.add(pl);
+    const hlL = new THREE.SpotLight(0xfff0d8, 120, 30, 0.45, 0.5, 1.5); hlL.position.set(3.7, 1.7, 0); hlL.target.position.set(12, 0, 1); g.add(hlL, hlL.target);
+    for (const o of [hull, cab]) { o.castShadow = true; o.receiveShadow = true; }
+    g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, color: new THREE.Color(1, 0.9, 0.75).multiplyScalar(5), blending: THREE.AdditiveBlending, depthWrite: false }));
+    glow.scale.set(3, 1.6, 1); glow.position.set(3.8, 1.7, 0); g.add(glow);
+    this.lamps.push(new THREE.Vector4(x + 3.8, 1.7, z, 2.5)); this.lampColors.push(new THREE.Color(1, 0.9, 0.8));
+    const ph = x * 0.13;
+    this.dynamic.push({ update: (dt, t) => {
+      const s = Math.sin((t + ph) * 9.0) > 0;
+      lr.visible = s; lb.visible = !s;
+      pl.color.set(s ? 0xff1525 : 0x2040ff); pl.intensity = 60; pl.position.z = s ? -0.5 : 0.5;
+    } });
+    // trucks are solid obstacles at their z? they sit behind the play lane; no collision
+  }
+
+  buildTraversal(rust, plate) {
+    const scene = this.scene, U = this.game.uniforms;
+    const corr = makeCorrugationNormal();
+    const contColors = [0xa05038, 0x3d7078, 0x70727a, 0xb07a2a];
+    const container = (x, y, len, color) => {
+      const tex = rust.map.clone(); tex.repeat.set(len / 3, 1); tex.needsUpdate = true;
+      const n = corr.clone(); n.repeat.set(len * 3, 1); n.needsUpdate = true;
+      const mat = new THREE.MeshStandardMaterial({ color, map: tex, normalMap: n, normalScale: new THREE.Vector2(1.5, 1.5), roughness: 0.55, metalness: 0.75 });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(len, 2.6, 2.45), mat);
+      mesh.position.set(x + len / 2, y + 1.3, 0); mesh.castShadow = mesh.receiveShadow = true; scene.add(mesh);
+      // door bars on the end
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(len + 0.06, 0.12, 2.5), new THREE.MeshStandardMaterial({ color: 0x15100e, roughness: 0.5, metalness: 0.8 }));
+      frame.position.set(x + len / 2, y + 2.56, 0); scene.add(frame);
+      const f2 = frame.clone(); f2.position.y = y + 0.06; scene.add(f2);
+      this.solid(x, x + len, y, y + 2.6);
+    };
+    // container steps to the catwalk
+    container(40, 0, 6.1, contColors[0]);
+    container(45.5, 2.6, 6.1, contColors[1]);
+    container(84 + 30, 0, 6.1, contColors[2]);
+    container(146, 0, 6.1, contColors[3]);
+    container(151.5, 2.6, 6.1, contColors[0]);
+
+    for (const [x, y, c] of [[38.5, 4.2, 0xffb060], [113, 3.6, 0x80d8ff], [150, 6.5, 0xffb060]]) {
+      const l = new THREE.SpotLight(c, 90, 16, 0.9, 0.7, 1.6); l.position.set(x, y, 3.2); l.target.position.set(x + 3, 0, 0); scene.add(l, l.target);
+      const fix = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.25), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(5) })); fix.position.set(x, y, 3.2); scene.add(fix);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, y, 6), new THREE.MeshStandardMaterial({ color: 0x111111, metalness: 0.8, roughness: 0.4 })); pole.position.set(x, y / 2, 3.35); scene.add(pole);
+    }
+    // catwalk / scaffold: one-way grated platform y=5.2 from 51.6 to 82
+    const gx0 = 51.6, gx1 = 82, gy = 5.2;
+    const grate = makeGrateTexture(); grate.repeat.set((gx1 - gx0) / 1.2, 2);
+    const pm = plate.map.clone(); pm.repeat.set((gx1 - gx0) / 2, 1); pm.needsUpdate = true;
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(gx1 - gx0, 0.12, 2.4), new THREE.MeshStandardMaterial({ color: 0x6a6e74, map: pm, alphaMap: grate, alphaTest: 0.5, metalness: 0.85, roughness: 0.4, side: THREE.DoubleSide }));
+    deck.position.set((gx0 + gx1) / 2, gy - 0.06, 0); deck.castShadow = deck.receiveShadow = true; scene.add(deck);
+    const steel = new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.45, metalness: 0.9 });
+    const yellow = new THREE.MeshStandardMaterial({ color: 0x8a6a10, roughness: 0.5, metalness: 0.5 });
+    for (let x = gx0 + 0.3; x <= gx1; x += 4) {
+      for (const z of [-1.15, 1.15]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, gy, 0.18), steel); post.position.set(x, gy / 2, z); post.castShadow = true; scene.add(post);
+      }
+      const br = new THREE.Mesh(new THREE.BoxGeometry(0.08, 6.4, 0.08), steel); br.position.set(x + 2, gy / 2, -1.15); br.rotation.z = 0.68; scene.add(br);
+    }
+    for (const z of [-1.15]) {
+      const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, gx1 - gx0, 8), yellow); rail.rotation.z = Math.PI / 2; rail.position.set((gx0 + gx1) / 2, gy + 1.05, z); scene.add(rail);
+      const rail2 = rail.clone(); rail2.position.y = gy + 0.55; scene.add(rail2);
+      for (let x = gx0; x <= gx1; x += 1.5) { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.05, 6), yellow); p.position.set(x, gy + 0.52, z); scene.add(p); }
+    }
+    this.solid(gx0, gx1, gy - 0.12, gy, { oneWay: true });
+    // work lights on catwalk
+    for (const x of [58, 74]) {
+      const l = new THREE.PointLight(0x7fd6ff, 40, 10, 1.8); l.position.set(x, gy + 2.6, -0.8); scene.add(l);
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.08, 0.2), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 0.85, 1).multiplyScalar(8) })); b.position.copy(l.position); scene.add(b);
+      this.lamps.push(new THREE.Vector4(x, gy + 2.6, -0.8, 1.6)); this.lampColors.push(new THREE.Color(0.5, 0.85, 1));
+    }
+
+    // half-closed shutter gate: slide under
+    const gateX = 88;
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x2a2a2e, roughness: 0.8, map: this.game.assets.textures.concrete_wall_008.map });
+    const gate = new THREE.Mesh(new THREE.BoxGeometry(1.4, 12, 3.2), wallMat); gate.position.set(gateX, 1.1 + 6, 0); gate.castShadow = true; scene.add(gate);
+    const sh = this.game.assets.kit('rollershutter_door');
+    const shGrp = new THREE.Group();
+    for (const n in sh) for (const part of sh[n].parts) shGrp.add(new THREE.Mesh(part.geometry, part.material));
+    const sb = new THREE.Box3().setFromObject(shGrp); const ss = sb.getSize(new THREE.Vector3());
+    shGrp.scale.set(3.0 / Math.max(ss.x, 0.1), 3.0 / Math.max(ss.y, 0.1), 1);
+    shGrp.rotation.y = Math.PI / 2; shGrp.position.set(gateX - 0.75, 1.1, 0); scene.add(shGrp);
+    const warn = signMesh(neonTexture('SLIDE', { w: 512, h: 128, color: '#ffcc00', font: '900 90px Arial Black, sans-serif', glow: 20 }), 1.3, 0.32, U, { intensity: 2.5, flicker: 0.02 });
+    warn.position.set(gateX - 0.72, 1.6, 0.4); warn.rotation.y = -Math.PI / 2; scene.add(warn);
+    this.solid(gateX - 0.7, gateX + 0.7, 1.1, 14, { ledge: false });
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.08, 3.0), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.6, 0).multiplyScalar(6) }));
+    strip.position.set(gateX - 0.73, 1.12, 0); scene.add(strip);
+    this.lamps.push(new THREE.Vector4(gateX - 1, 1.2, 0, 0.8)); this.lampColors.push(new THREE.Color(1, 0.6, 0.1));
+    while (this.lamps.length < 12) { this.lamps.push(new THREE.Vector4(0, -100, 0, 0)); this.lampColors.push(new THREE.Color()); }
+    this.lamps.length = 12; this.lampColors.length = 12;
+  }
+
+  buildSigns() {
+    const U = this.game.uniforms, scene = this.scene;
+    const add = (mesh, x, y, z, ry = 0) => { mesh.position.set(x, y, z); mesh.rotation.y = ry; scene.add(mesh); return mesh; };
+    // vertical blade signs on the facades
+    const vs = [
+      ['NOODLE', '#ff2a6d', 9], ['HOTEL', '#21e6ff', 35], ['夜市', '#ff6a00', 58], ['CLINIC', '#7dff6a', 82], ['BAR', '#ff2a6d', 110], ['電脳', '#b26bff', 137], ['ARCADE', '#21e6ff', 160],
+    ];
+    for (const [t, c, x] of vs) {
+      const tex = neonTexture(t, { w: 160, h: 640, color: c, vertical: true, font: '900 104px "Arial Black", sans-serif', glow: 26 });
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.15, 4.4, 1.3), new THREE.MeshStandardMaterial({ color: 0x0b0b0e, roughness: 0.4, metalness: 0.6 }));
+      add(frame, x, 7.5, FACADE_Z + 0.9);
+      const s1 = signMesh(tex, 1.0, 4.0, U, { intensity: 3.5, flicker: 0.05 }); add(s1, x + 0.08, 7.5, FACADE_Z + 0.9, Math.PI / 2);
+      const s2 = signMesh(tex, 1.0, 4.0, U, { intensity: 3.5, flicker: 0.05 }); add(s2, x - 0.08, 7.5, FACADE_Z + 0.9, -Math.PI / 2);
+      const col = new THREE.Color(c);
+      const pl = new THREE.PointLight(col, 18, 7, 1.8); pl.position.set(x, 7.5, FACADE_Z + 1.6); scene.add(pl);
+    }
+    // big holo billboards
+    const holos = [
+      [['KAIROS', 'DYNAMICS'], '#21e6ff', 24, 12.5, 7, 3.4],
+      [['OBEY THE', 'CURFEW'], '#ff2a6d', 70, 13, 8, 3.6],
+      [['SYNTH', 'LIFE ∞'], '#ffb347', 126, 12, 7, 3.4],
+    ];
+    for (const [t, c, x, y, w, h] of holos) {
+      const tex = neonTexture(t, { w: 1024, h: 512, color: c, font: '900 190px "Arial Black", sans-serif', glow: 40 });
+      add(signMesh(tex, w, h, U, { mode: 'holo', intensity: 2.2, seed: x }), x, y, FACADE_Z + 2.2);
+      const pl = new THREE.PointLight(new THREE.Color(c), 30, 14, 1.6); pl.position.set(x, y - 1, FACADE_Z + 4); scene.add(pl);
+    }
+    // LED ticker over the checkpoint
+    const led = ledTexture('  SECTOR 9 QUARANTINE  ///  REPORT UNREGISTERED UNITS  ///  ', { color: '#ff3b2f' });
+    led.repeat.set(0.25, 1);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(22.6, 1.6, 0.5), new THREE.MeshStandardMaterial({ color: 0x0a0a0c, roughness: 0.5, metalness: 0.7 }));
+    frame.scale.set(0.6, 0.8, 1); add(frame, 100, 6.4, FACADE_Z + 0.5);
+    add(signMesh(led, 13.2, 0.95, U, { mode: 'led', intensity: 2.2, scroll: 0.03 }), 100, 6.4, FACADE_Z + 0.78);
+    // small shop fronts glow at street level
+    const shop = [['RAMEN', '#ff6a00', 4], ['24H', '#21e6ff', 47], ['PAWN', '#ff2a6d', 93], ['リペア', '#7dff6a', 142]];
+    for (const [t, c, x] of shop) {
+      const tex = neonTexture(t, { w: 512, h: 160, color: c, font: '900 110px "Arial Black", sans-serif', glow: 22 });
+      add(signMesh(tex, 2.6, 0.8, U, { intensity: 3.0 }), x, 3.6, FACADE_Z + 0.4);
+      const pl = new THREE.PointLight(new THREE.Color(c), 12, 6, 1.8); pl.position.set(x, 2.6, FACADE_Z + 1.5); scene.add(pl);
+    }
+  }
+
+  buildForeground() {
+    const scene = this.scene;
+    const m = new THREE.MeshStandardMaterial({ color: 0x0b0c0e, roughness: 0.5, metalness: 0.8 });
+    for (let x = LEVEL_MIN + 12; x < LEVEL_MAX; x += 31) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 14, 12), m); pole.position.set(x, 7, 7.5); scene.add(pole);
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.0, 0.05), m); sign.position.set(x, 3.2, 7.42); scene.add(sign);
+    }
+    // overhead cables
+    const cm = new THREE.MeshBasicMaterial({ color: 0x020203 });
+    for (let x = LEVEL_MIN; x < LEVEL_MAX; x += 17) {
+      const pts = []; for (let i = 0; i <= 16; i++) { const t = i / 16; pts.push(new THREE.Vector3(x + t * 17, 10.5 - Math.sin(t * Math.PI) * 1.4, -3 + t * 0.5)); }
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.025, 4), cm); scene.add(tube);
+    }
+  }
+
+  update(dt, t) { for (const d of this.dynamic) d.update(dt, t); }
+}
+
+function makeCorrugationNormal() {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 4; const g = c.getContext('2d');
+  for (let x = 0; x < 64; x++) { const s = Math.sin(x / 64 * Math.PI * 2); const nx = 128 + s * 110; g.fillStyle = `rgb(${nx|0},128,255)`; g.fillRect(x, 0, 1, 4); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}
+function makeGrateTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, 64, 64); g.fillStyle = '#000';
+  for (let y = 0; y < 4; y++) for (let x = 0; x < 8; x++) g.fillRect(x * 8 + 2, y * 16 + 3, 5, 11);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}
