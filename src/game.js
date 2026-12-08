@@ -18,6 +18,8 @@ import { HUD } from './ui/hud.js';
 import { Bot } from './bot.js';
 import { installHeightFog } from './engine/heightFog.js';
 import { ContactShadows } from './fx/contact.js';
+import { Drone } from './actors/drone.js';
+import { Pickups } from './world/pickups.js';
 
 installHeightFog();
 
@@ -85,6 +87,7 @@ export class Game {
     this.gore = new Gore(this);
     this.combat = new Combat(this);
     this.finishers = new Finishers(this);
+    this.pickups = new Pickups(this);
     this.props = { dropWeapon: (obj, vel) => this.dropWeapon(obj, vel) };
     this.hud = new HUD(this);
     this.reset();
@@ -111,7 +114,8 @@ export class Game {
     if (this.player) { this.player.dispose(); this.scene.remove(this.player.sword, this.player.pistol, this.player.scarf.mesh); }
     this.player = new Player(this);
     this.player.x = this.opts.startX ?? 2; this.player.y = 0;
-    for (const s of this.level.spawns) this.enemies.push(new Enemy(this, s));
+    for (const s of this.level.spawns) this.enemies.push(s.type === 'drone' ? new Drone(this, s) : new Enemy(this, s));
+    this.pickups.clear();
     this.hud.dead(false); this.hud.el.classList.remove('iswin');
     this.won = false; this.deadT = 0;
     this.post.params.blood = 0; this.post.params.hurt = 0;
@@ -130,6 +134,14 @@ export class Game {
   onEnemyKilled(e, hit) {
     const p = this.player; p.kills++;
     this.audio.kill();
+    // drops: soldiers carry ammo, blades sometimes carry stims, finishers always pay out
+    const at = e.center.clone(); at.y = Math.max(at.y, e.y + 0.8);
+    const r = Math.random();
+    if (e.type === 'rifle') this.pickups.spawn('ammo', at);
+    else if (e.type === 'heavy') { this.pickups.spawn('ammo', at); this.pickups.spawn('ammo', at); this.pickups.spawn('med', at); }
+    else if (e.type === 'drone') { if (r < 0.7) this.pickups.spawn('ammo', at); }
+    else if (r < 0.45) this.pickups.spawn('ammo', at);
+    if (hit.kind === 'finisher' || (e.type === 'blade' && r > 0.7)) this.pickups.spawn('med', at);
     if (hit.kind !== 'finisher' && Math.random() < 0.6) this.slowmo(0.35, 0.3);
     if (this.enemies.every((x) => x.dead) && !this.won) { this.won = true; setTimeout(() => this.hud.win(`${p.kills} NEUTRALISED  ·  MAX CHAIN ${this.maxChain || p.comboCount}`), 2500); }
   }
@@ -181,6 +193,7 @@ export class Game {
     this.contact.update();
     this.level.update(dt, this.time);
     this.updateProps(dt);
+    this.pickups.update(dt);
     // camera
     this.cameraRig.update(realDt * (scale < 0.1 ? 0.25 : 1), p);
     this.rain.update(this.camera3);

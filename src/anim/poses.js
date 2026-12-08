@@ -44,6 +44,18 @@ export const P = {
     lArm: [0.3, 0.1, 0.9], lFore: [0, -1, 0.2], rArm: [-0.3, 0.1, 0.9], rFore: [0, -1, 0.2],
     lLeg: [0.05, -0.3, 1], lShin: [0, -1, 0], rLeg: [-0.05, -0.95, 0.1], rShin: [0, -0.9, -0.4], spine: [35, 0, 0], head: [-20, 0, 0], blade: [0, -1, -0.3],
   },
+  // tucked somersault: knees to chest, hands on shins
+  tuck: {
+    lLeg: [0.14, 0.45, 0.9], lShin: [0, -0.85, -0.55], rLeg: [-0.14, 0.4, 0.92], rShin: [0, -0.85, -0.5],
+    lArm: [0.35, -0.15, 0.95], lFore: [-0.05, -0.75, 0.4], rArm: [-0.35, -0.1, 0.95], rFore: [0.05, -0.75, 0.45],
+    spine: [48, 0, 0], head: [32, 0, 0], blade: [0, -0.35, -1],
+  },
+  // low combat crouch: weight on the back knee, blade held low and ready
+  crouch: {
+    hips: { y: -0.72, fwd: -0.04 }, lLeg: [0.14, -0.3, 0.95], lShin: [0, -1, -0.05], rLeg: [-0.14, -0.85, -0.5], rShin: [0, -0.05, -1],
+    spine: [24, -12, 0], head: [-14, 10, 0],
+    rArm: [-0.45, -0.75, 0.45], rFore: [-0.1, -0.35, 1], blade: [-0.15, -0.25, -1], lArm: [0.4, -0.7, 0.5], lFore: [0.15, -0.2, 1],
+  },
   hurt: { spine: [-22, 8, 5], head: [-25, 0, 0], lArm: [0.6, -0.3, 0.4], rArm: [-0.6, -0.4, -0.2], hips: { fwd: -0.08 } },
   hurtB: { spine: [25, -6, -4], head: [20, 0, 0], lArm: [0.5, -0.7, -0.4], rArm: [-0.5, -0.7, -0.4] },
   kneel: {
@@ -101,6 +113,14 @@ export const MELEE = [
     { t: 0.3, p: { hips: { rot: [0, -10, -5] }, rLeg: [-0.05, -0.5, 0.7], rShin: [0, -1, 0.1], spine: [-8, 10, 0], lArm: [0.6, -0.4, 0.3], blade: [-0.2, -0.5, -1] } },
   ], { duration: 0.38, blendIn: 0.04, blendOut: 0.12, events: [{ t: 0.1, type: 'hit', dmg: 14, reach: 2.0, kb: 6, dir: [1, 0.35], blunt: true, stagger: 45, heavy: true }] }),
 ];
+
+// low sweeping slash used from a slide or a crouch: blade starts behind the hip and cuts flat through the shins
+export const LOW_SLASH = S([
+  { t: 0, p: { rArm: [-0.8, -0.35, -0.5], rFore: [-0.6, -0.2, -0.75], blade: [-0.75, -0.15, -0.65], spine: [14, -40, 0], lArm: [0.7, -0.2, 0.5] } },
+  { t: 0.05, p: { rArm: [-0.85, -0.3, -0.45], rFore: [-0.7, -0.15, -0.7], blade: [-0.85, -0.1, -0.5], spine: [12, -48, 0], lArm: [0.75, -0.15, 0.5] }, e: 'out' },
+  { t: 0.13, p: { rArm: [0.25, -0.35, 0.95], rFore: [0.7, -0.3, 0.65], blade: [0.95, -0.12, 0.3], spine: [18, 40, 0], lArm: [0.8, -0.1, -0.4] }, e: 'snap' },
+  { t: 0.3, p: { rArm: [0.55, -0.4, 0.6], rFore: [0.85, -0.35, 0.2], blade: [0.7, -0.2, -0.65], spine: [16, 34, 0], lArm: [0.8, -0.1, -0.4] }, e: 'out' },
+], { duration: 0.38, blendIn: 0.03, blendOut: 0.12, events: [{ t: 0.09, type: 'hit', dmg: 26, reach: 2.5, kb: 4.5, dir: [1, 0.55], low: true, stagger: 60 }] });
 
 export const SHOOT = S([
   { t: 0, p: { lArm: [0.15, 0.05, 1], lFore: [0.02, 0.05, 1], spine: [2, -25, 0], head: [0, 20, 0], gun: [0, 0, 1] } },

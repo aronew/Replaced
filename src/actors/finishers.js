@@ -200,7 +200,7 @@ export class Finishers {
       this.active = null;
       g.hud.popup(['BRUTAL', 'SAVAGE', 'MERCILESS', 'OVERKILL'][Math.floor(Math.random() * 4)], '#ff3b3b');
       g.player.hp = Math.min(g.player.maxHp, g.player.hp + 20);
-      g.player.ammo = Math.min(12, g.player.ammo + 3);
+      g.player.ammo = Math.min(24, g.player.ammo + 3);
     }
   }
 }
