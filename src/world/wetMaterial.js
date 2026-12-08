@@ -113,7 +113,7 @@ export function makeWet(mat, { reflection = null, wetness = 1, puddles = 0.5, un
             rc += textureLod(tReflect, ruv + vec2(0.0, fi*streak), lod).rgb * w; ws += w;
           }
           rc /= ws;
-          float k = mix(0.2, 0.6, damp) * mix(0.45 * (1.0 - rough*0.4), 1.0, puddle);
+          float k = mix(0.1, 0.3, damp) * mix(0.3 * (1.0 - rough*0.5), 3.0, puddle);
           outgoingLight += rc * (fres*0.9 + 0.1) * k * reflStrength;
         }
         #include <opaque_fragment>`);

@@ -18,6 +18,22 @@ export class Post {
     this.compRT = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType });
     this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.4, 0.45, 1.4);
     this.bloom.renderToScreen = false;
+    // anamorphic streaks: threshold -> two wide horizontal blurs at quarter res
+    this.stA = new THREE.WebGLRenderTarget(w / 4, h / 4, { type: THREE.HalfFloatType });
+    this.stB = new THREE.WebGLRenderTarget(w / 4, h / 4, { type: THREE.HalfFloatType });
+    this.stThresh = new FullScreenQuad(new THREE.ShaderMaterial({
+      uniforms: { tColor: { value: null } }, vertexShader: VS,
+      fragmentShader: `uniform sampler2D tColor; varying vec2 vUv;
+        void main(){ vec3 c = textureLod(tColor, vUv, 0.0).rgb; float l = dot(c, vec3(0.2126,0.7152,0.0722));
+          gl_FragColor = vec4(c * smoothstep(2.2, 6.0, l) / max(l, 1e-3) * min(l, 12.0), 1.0); }`,
+    }));
+    this.stBlur = new FullScreenQuad(new THREE.ShaderMaterial({
+      uniforms: { tColor: { value: null }, stepX: { value: 0 } }, vertexShader: VS,
+      fragmentShader: `uniform sampler2D tColor; uniform float stepX; varying vec2 vUv;
+        void main(){ vec3 c = vec3(0.0); float ws = 0.0;
+          for (int i = -12; i <= 12; i++){ float f = float(i); float w = exp(-abs(f) * 0.16); c += texture2D(tColor, vUv + vec2(f * stepX, 0.0)).rgb * w; ws += w; }
+          gl_FragColor = vec4(c / ws, 1.0); }`,
+    }));
 
     this.params = {
       focus: 14, focusRange: 5, maxBlur: 1.0, nearBlur: 1.0,
@@ -98,7 +114,7 @@ export class Post {
     this.dirt = makeLensDirt();
     this.finalQuad = new FullScreenQuad(new THREE.ShaderMaterial({
       uniforms: {
-        tColor: { value: null }, tBloom: { value: null }, tDirt: { value: this.dirt }, time: { value: 0 }, rainAmt: { value: 1 },
+        tColor: { value: null }, tBloom: { value: null }, tStreak: { value: null }, streak: { value: 0.5 }, tDirt: { value: this.dirt }, time: { value: 0 }, rainAmt: { value: 1 },
         exposure: { value: 1 }, vignette: { value: 0.5 }, grain: { value: 0.05 }, ca: { value: 0.002 },
         saturation: { value: 1 }, contrast: { value: 1 }, lift: { value: new THREE.Vector3() }, gain: { value: new THREE.Vector3(1, 1, 1) },
         blood: { value: 0 }, flash: { value: 0 }, radial: { value: 0 }, radialCenter: { value: new THREE.Vector2(0.5, 0.5) },
@@ -112,7 +128,7 @@ export class Post {
           const mat3 ACESInputMat = mat3(vec3(0.59719,0.07600,0.02840), vec3(0.35458,0.90834,0.13383), vec3(0.04823,0.01566,0.83777));
           const mat3 ACESOutputMat = mat3(vec3(1.60475,-0.10208,-0.00327), vec3(-0.53108,1.10813,-0.07276), vec3(-0.07367,-0.00605,1.07602));
           color = ACESInputMat * (color / 0.6); color = RRTAndODTFit(color); color = ACESOutputMat * color; return clamp(color, 0.0, 1.0); }
-        uniform sampler2D tColor, tDirt, tBloodMask; uniform float rainAmt; uniform float time, exposure, vignette, grain, ca, saturation, contrast, blood, flash, radial, letterbox, desat, hurt, aspect;
+        uniform sampler2D tColor, tDirt, tBloodMask, tStreak; uniform float rainAmt, streak; uniform float time, exposure, vignette, grain, ca, saturation, contrast, blood, flash, radial, letterbox, desat, hurt, aspect;
         uniform vec3 lift, gain; uniform vec2 radialCenter; varying vec2 vUv;
         float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
         vec3 sampleCA(vec2 uv){
@@ -127,6 +143,7 @@ export class Post {
             for (int i = 0; i < 12; i++) { float t = float(i)/11.0; col += sampleCA(uv - dir * t * radial * 0.12); }
             col /= 12.0;
           } else col = sampleCA(uv);
+          col += texture2D(tStreak, uv).rgb * vec3(0.45, 0.65, 1.0) * streak;
           // lens dirt modulated by bright areas
           vec3 bl = textureLod(tColor, uv, 0.0).rgb;
           float lum0 = dot(col, vec3(0.2126,0.7152,0.0722));
@@ -216,6 +233,7 @@ export class Post {
     this.dofRT.setSize(Math.ceil(w / 2), Math.ceil(h / 2));
     this.compRT.setSize(w, h);
     this.bloom.setSize(w, h);
+    this.stA.setSize(Math.ceil(w / 4), Math.ceil(h / 4)); this.stB.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
     this.finalQuad.material.uniforms.aspect.value = w / h;
   }
 
@@ -238,11 +256,16 @@ export class Post {
     mu.tColor.value = this.sceneRT.texture; mu.tDof.value = this.dofRT.texture;
     r.setRenderTarget(this.compRT); this.compQuad.render(r);
 
+    this.stThresh.material.uniforms.tColor.value = this.sceneRT.texture;
+    r.setRenderTarget(this.stA); this.stThresh.render(r);
+    const bu = this.stBlur.material.uniforms, sw = 1 / this.stA.width;
+    bu.tColor.value = this.stA.texture; bu.stepX.value = sw * 1.5; r.setRenderTarget(this.stB); this.stBlur.render(r);
+    bu.tColor.value = this.stB.texture; bu.stepX.value = sw * 6.0; r.setRenderTarget(this.stA); this.stBlur.render(r);
     // bloom blends onto compRT in place
     this.bloom.render(r, null, this.compRT, 0, false);
 
     const fu = this.finalQuad.material.uniforms;
-    fu.tColor.value = this.compRT.texture; fu.time.value = time;
+    fu.tColor.value = this.compRT.texture; fu.time.value = time; fu.tStreak.value = this.stA.texture;
     for (const k of ['exposure', 'vignette', 'grain', 'ca', 'saturation', 'contrast', 'blood', 'flash', 'radial', 'letterbox', 'desat', 'hurt']) fu[k].value = p[k];
     fu.lift.value.copy(p.lift); fu.gain.value.copy(p.gain); fu.radialCenter.value.copy(p.radialCenter);
     r.setRenderTarget(null);

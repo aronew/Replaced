@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Batcher } from '../engine/assets.js';
 import { makeWet } from './wetMaterial.js';
 import { buildCity } from './city.js';
@@ -36,9 +37,9 @@ export class Level {
     const at = tiled(asph, roadLen / 4, 24 / 4);
     const roadMat2 = null;
     const roadMat = makeWet(new THREE.MeshStandardMaterial({
-      map: at.map, normalMap: at.normalMap, roughnessMap: at.arm, metalnessMap: at.arm, aoMap: at.arm, metalness: 0, roughness: 0.9, color: 0x55555b,
+      map: at.map, normalMap: at.normalMap, roughnessMap: at.arm, metalnessMap: at.arm, aoMap: at.arm, metalness: 0, roughness: 0.9, color: 0x48484e,
       normalScale: new THREE.Vector2(0.7, 0.7),
-    }), { reflection: refl, wetness: 1, puddles: 0.74, uniforms: U, markings: true });
+    }), { reflection: refl, wetness: 1, puddles: 0.6, uniforms: U, markings: true });
     roadMat.metalness = 0.0;
     const road = new THREE.Mesh(new THREE.PlaneGeometry(roadLen, 24), roadMat);
     road.rotation.x = -Math.PI / 2; road.position.set((LEVEL_MIN + LEVEL_MAX) / 2, 0, 5.9);
@@ -271,6 +272,93 @@ export class Level {
       }
     }
     febat.build(grp, { castShadow: true });
+    this.buildGreebles(blocks);
+  }
+
+  /** Facade kitbash: AC units, conduits, junction boxes, door lamps, dishes and sagging cables, merged per material. */
+  buildGreebles(blocks) {
+    const scene = this.scene;
+    let sd = 4242; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+    const G = { metal: [], ac: [], grille: [], dark: [], warm: [], led: [], cable: [] };
+    const box = (arr, w, h, d, x, y, z, ry = 0) => { const g = new THREE.BoxGeometry(w, h, d); if (ry) g.rotateY(ry); g.translate(x, y, z); arr.push(g); };
+    const cyl = (arr, r, h, x, y, z, axis = 'y', seg = 8) => {
+      const g = new THREE.CylinderGeometry(r, r, h, seg);
+      if (axis === 'x') g.rotateZ(Math.PI / 2); else if (axis === 'z') g.rotateX(Math.PI / 2);
+      g.translate(x, y, z); arr.push(g);
+    };
+    for (const b of blocks) {
+      if (b.x < LEVEL_MIN - 40) continue;
+      const w = b.cols * 3, fz = b.z + 0.2, topY = 0.18 + b.floors * 3;
+      // window AC units with grille, bracket and a drip pipe
+      if (b.kind === 'apt') for (let c = 0; c < b.cols; c++) for (let f = 1; f < b.floors; f++) {
+        if (rnd() > 0.3) continue;
+        const cx = b.x + c * 3 + 1.5 + (rnd() - 0.5) * 0.6, y = 0.18 + f * 3 + 0.55;
+        const aw = 0.7 + rnd() * 0.2;
+        box(G.ac, aw, 0.48, 0.5, cx, y, fz + 0.25);
+        box(G.grille, aw * 0.86, 0.38, 0.02, cx, y, fz + 0.51);
+        box(G.metal, aw + 0.1, 0.04, 0.55, cx, y - 0.27, fz + 0.25);
+        box(G.metal, 0.04, 0.3, 0.04, cx - aw * 0.4, y - 0.42, fz + 0.06);
+        box(G.metal, 0.04, 0.3, 0.04, cx + aw * 0.4, y - 0.42, fz + 0.06);
+        if (rnd() < 0.5) cyl(G.dark, 0.012, 0.8 + rnd() * 1.5, cx + aw * 0.35, y - 0.9, fz + 0.4, 'y', 4);
+        if (rnd() < 0.25) box(G.led, 0.03, 0.03, 0.01, cx + aw * 0.3, y + 0.12, fz + 0.52);
+      }
+      // vertical conduits with brackets
+      const nc = 2 + Math.floor(rnd() * 3);
+      for (let k = 0; k < nc; k++) {
+        const px = b.x + 0.4 + rnd() * (w - 0.8), r = 0.025 + rnd() * 0.05, h = topY * (0.5 + rnd() * 0.5);
+        cyl(G.metal, r, h, px, h / 2, fz + r + 0.02, 'y', 8);
+        for (let yy = 1.2; yy < h; yy += 1.4 + rnd() * 0.6) box(G.dark, r * 2 + 0.06, 0.05, r * 2 + 0.06, px, yy, fz + r);
+        if (rnd() < 0.5) { const yy = 3 * (1 + Math.floor(rnd() * (b.floors - 1))) + 0.4; const len = 1 + rnd() * 3; cyl(G.metal, r * 0.8, len, px + len / 2 * (rnd() < 0.5 ? -1 : 1), yy, fz + r + 0.02, 'x', 8); }
+      }
+      // ground-floor horizontal service run with junction boxes and meters
+      cyl(G.metal, 0.05, w, b.x + w / 2, 2.85, fz + 0.08, 'x', 8);
+      cyl(G.dark, 0.03, w, b.x + w / 2, 2.7, fz + 0.06, 'x', 6);
+      for (let x = b.x + 1 + rnd() * 2; x < b.x + w - 1; x += 3 + rnd() * 4) {
+        const bw = 0.35 + rnd() * 0.35, bh = 0.45 + rnd() * 0.4;
+        box(G.ac, bw, bh, 0.18, x, 1.5 + rnd() * 0.5, fz + 0.09);
+        if (rnd() < 0.6) box(G.led, 0.025, 0.025, 0.01, x + bw * 0.3, 1.9, fz + 0.19);
+        cyl(G.dark, 0.02, 1.0, x, 2.3, fz + 0.05, 'y', 4);
+      }
+      // warm lamp boxes above doors
+      for (let c = 0; c < b.cols; c++) if (rnd() < 0.35) {
+        const x = b.x + c * 3 + 1.5;
+        box(G.metal, 0.35, 0.12, 0.3, x, 3.05, fz + 0.15);
+        box(G.warm, 0.26, 0.02, 0.2, x, 2.985, fz + 0.18);
+      }
+      // satellite dishes on random sills
+      for (let c = 0; c < b.cols; c++) if (rnd() < 0.15) {
+        const y = 0.18 + (1 + Math.floor(rnd() * (b.floors - 1))) * 3 + 1.6, x = b.x + c * 3 + (rnd() < 0.5 ? 0.3 : 2.7);
+        const d = new THREE.SphereGeometry(0.32, 12, 6, 0, Math.PI * 2, 0, 0.7); d.rotateX(Math.PI / 2 - 0.3); d.rotateY((rnd() - 0.5) * 0.8); d.translate(x, y, fz + 0.45); G.ac.push(d);
+        box(G.metal, 0.03, 0.03, 0.4, x, y, fz + 0.2);
+      }
+      // cables sagging across the block face and to the next block
+      for (let k = 0; k < 3; k++) {
+        const y0 = 3.4 + rnd() * (topY - 5), y1 = y0 + (rnd() - 0.5) * 2, x0 = b.x + rnd() * w * 0.3, x1 = x0 + w * (0.5 + rnd() * 0.8);
+        const sag = 0.4 + rnd() * 1.2, pts = [];
+        for (let i = 0; i <= 14; i++) { const t = i / 14; pts.push(new THREE.Vector3(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t - Math.sin(t * Math.PI) * sag, fz + 0.15 + Math.sin(t * Math.PI) * 0.3)); }
+        G.cable.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 18, 0.013 + rnd() * 0.012, 4));
+      }
+    }
+    const mats = {
+      metal: new THREE.MeshStandardMaterial({ color: 0x3a3c40, roughness: 0.45, metalness: 0.85 }),
+      ac: new THREE.MeshStandardMaterial({ color: 0x6d6a62, roughness: 0.6, metalness: 0.4 }),
+      grille: new THREE.MeshStandardMaterial({ color: 0x0c0c0d, roughness: 0.8, metalness: 0.5 }),
+      dark: new THREE.MeshStandardMaterial({ color: 0x111113, roughness: 0.6, metalness: 0.6 }),
+      warm: new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.55, 0.22).multiplyScalar(5) }),
+      led: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 1, 0.4).multiplyScalar(6) }),
+      cable: new THREE.MeshStandardMaterial({ color: 0x060607, roughness: 0.5, metalness: 0.3 }),
+    };
+    for (const k in G) {
+      if (!G[k].length) continue;
+      const geo = mergeGeometries(G[k].map((g) => g.index ? g.toNonIndexed() : g));
+      const mesh = new THREE.Mesh(geo, mats[k]); mesh.castShadow = k !== 'cable' && k !== 'led' && k !== 'warm'; mesh.receiveShadow = true;
+      scene.add(mesh);
+    }
+    // grille slats via a stripe texture
+    const c = document.createElement('canvas'); c.width = 8; c.height = 32; const g = c.getContext('2d');
+    g.fillStyle = '#222'; g.fillRect(0, 0, 8, 32); g.fillStyle = '#888'; for (let i = 0; i < 32; i += 4) g.fillRect(0, i, 8, 2);
+    const st = new THREE.CanvasTexture(c); st.colorSpace = THREE.SRGBColorSpace;
+    mats.grille.map = st; mats.grille.color.set(0x555555);
   }
 
   buildMonorail() {
@@ -573,8 +661,18 @@ export class Level {
     const g = new THREE.Group();
     const at = this.armorTex();
     const body = new THREE.MeshStandardMaterial({ map: at.map, roughnessMap: at.rough, bumpMap: at.bump, bumpScale: 2.5, color: 0x9aa4ac, roughness: 0.85, metalness: 0.6, envMapIntensity: 2.6 });
+    const lamps = this.lamps, lcols = this.lampColors;
     body.onBeforeCompile = (sh) => {
-      sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      sh.uniforms.wLamps = { value: lamps }; sh.uniforms.wCols = { value: lcols };
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 wLamps[12]; uniform vec3 wCols[12];')
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        for (int i = 0; i < 12; i++) {
+          vec3 lv = (viewMatrix * vec4(wLamps[i].xyz, 1.0)).xyz + vViewPosition;
+          float d2 = dot(lv, lv);
+          float wrap = max(dot(normal, normalize(lv)) * 0.5 + 0.5, 0.0);
+          reflectedLight.directDiffuse += material.diffuseColor * wCols[i] * (wLamps[i].w * wrap * wrap * 0.9 / (1.0 + d2 * 0.12));
+        }`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float rimT = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 3.0);
         totalEmissiveRadiance += vec3(0.55, 0.62, 0.75) * rimT * 0.08 + diffuseColor.rgb * 0.035;`);
     };
@@ -867,7 +965,7 @@ export class Level {
       const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
       g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, 32); g.lineTo(32, 0); g.lineTo(64, 32); g.lineTo(32, 64); g.closePath(); g.stroke();
       const ft = new THREE.CanvasTexture(c); ft.wrapS = ft.wrapT = THREE.RepeatWrapping;
-      for (const [fx0, fx1] of [[2, 14], [58, 71], [120, 133]]) {
+      for (const [fx0, fx1] of []) {
         const len = fx1 - fx0; const tex = ft.clone(); tex.repeat.set(len * 3, 1.0 * 3); tex.needsUpdate = true;
         const fm = new THREE.MeshStandardMaterial({ color: 0x3a3d42, metalness: 0.7, roughness: 0.4, alphaMap: tex, alphaTest: 0.5, side: THREE.DoubleSide });
         const f = new THREE.Mesh(new THREE.PlaneGeometry(len, 1.0), fm); f.position.set((fx0 + fx1) / 2, 0.5, 6.2); scene.add(f);
