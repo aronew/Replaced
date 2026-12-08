@@ -65,7 +65,7 @@ export class Game {
     if (this.hdr) {
       const pm = new THREE.PMREMGenerator(this.renderer);
       this.scene.environment = pm.fromEquirectangular(this.hdr).texture;
-      this.scene.environmentIntensity = 0.55;
+      this.scene.environmentIntensity = 0.4;
     }
     this.setupLights();
     this.level = new Level(this);
@@ -93,7 +93,7 @@ export class Game {
   }
 
   setupLights() {
-    const hemi = new THREE.HemisphereLight(0x33406a, 0x1a120c, 0.5); this.scene.add(hemi);
+    const hemi = new THREE.HemisphereLight(0x33406a, 0x1a120c, 0.28); this.scene.add(hemi);
     const moon = this.moon = new THREE.DirectionalLight(0x8fa8d8, 0.8);
     moon.position.set(-12, 30, 18); moon.castShadow = true;
     moon.shadow.mapSize.set(2048, 2048); moon.shadow.camera.left = -22; moon.shadow.camera.right = 22; moon.shadow.camera.top = 16; moon.shadow.camera.bottom = -6;

@@ -223,7 +223,7 @@ export class Post {
           float n = (hash12(floor(uv * vec2(960.0, 540.0)) + fract(time*13.7)*500.0) + hash12(floor(uv * vec2(480.0, 270.0)) + fract(time*7.1)*300.0)) * 0.5 - 0.5;
           col += n * grain * (1.0 - smoothstep(0.0, 0.45, dot(col, vec3(0.3,0.59,0.11))));
           // ordered dither at the virtual pixel grid, as a low-bit-depth pixel-art render would show
-          if (pixH > 0.0) { float bd = bayer4(floor(vUv * vres)) - 0.5; col = max(col * (1.0 + bd * 0.09) + bd * 0.004, 0.0); }
+          if (pixH > 0.0) { float bd = bayer4(floor(vUv * vres)) - 0.5; col *= 1.0 + bd * 0.05; }
           // letterbox
           float lb = letterbox * 0.12;
           if (uv.y < lb || uv.y > 1.0 - lb) col = vec3(0.0);

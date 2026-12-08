@@ -51,6 +51,8 @@ export function makeWet(mat, { reflection = null, wetness = 1, puddles = 0.5, un
         #endif
         vWPos2 = wp2.xyz; vReflUv = reflMatrix * wp2;`);
     sh.fragmentShader = sh.fragmentShader
+      // sample the albedo one-and-a-half mips softer: at the 480x270 pixel grid fine gravel otherwise breaks into speckle
+      .replace('#include <map_fragment>', '#ifdef USE_MAP\n diffuseColor *= texture2D( map, vMapUv, 1.5 );\n#endif')
       .replace('#include <common>', `#include <common>
         uniform sampler2D tReflect, tNoise; uniform float wetness, puddleAmt, rainTime, rainAmt, reflStrength;
         varying vec4 vReflUv; varying vec3 vWPos2;
@@ -78,7 +80,7 @@ export function makeWet(mat, { reflection = null, wetness = 1, puddles = 0.5, un
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         vec4 nz = texture2D(tNoise, vWPos2.xz * vec2(0.075, 0.11));
         vec4 nz2 = texture2D(tNoise, vWPos2.xz * vec2(0.23, 0.31) + 0.3);
-        float puddle = smoothstep(0.52 - puddleAmt*0.25, 0.7 - puddleAmt*0.25, nz.r*0.8 + nz2.g*0.35 + (nz2.b - 0.5) * 0.08) * wetness;
+        float puddle = smoothstep(0.52 - puddleAmt*0.25, 0.7 - puddleAmt*0.25, nz.r*0.8 + nz2.g*0.35) * wetness;
         float damp = clamp(wetness * (0.65 + nz2.r*0.5), 0.0, 1.0);
         roughnessFactor = max(mix(roughnessFactor, roughnessFactor*0.55, damp), 0.42);
         roughnessFactor = mix(roughnessFactor, 0.03, puddle);
@@ -103,7 +105,7 @@ export function makeWet(mat, { reflection = null, wetness = 1, puddles = 0.5, un
           float ndv = clamp(dot(normal, -vdir), 0.0, 1.0);
           float fres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
           vec3 wn = (vec4(normal, 0.0) * viewMatrix).xyz;
-          vec2 ruv = vReflUv.xy / vReflUv.w + wn.xz * vec2(0.06, 0.12) * (1.0 - puddle*0.6);
+          vec2 ruv = vReflUv.xy / vReflUv.w + wn.xz * mix(vec2(0.008, 0.016), vec2(0.03, 0.05), puddle);
           float rough = clamp(roughnessFactor, 0.0, 1.0);
           float lod = mix(rough * 5.0, rough * 2.0, puddle);
           vec3 rc = vec3(0.0); float ws = 0.0;
@@ -121,6 +123,11 @@ export function makeWet(mat, { reflection = null, wetness = 1, puddles = 0.5, un
         }
         ${nearFade ? 'outgoingLight *= mix(1.0, 0.3, smoothstep(4.0, 10.0, vWPos2.z)); // keep the defocused near road dark' : ''}
         #include <opaque_fragment>`);
+    // the 480x270 pixel grid aliases fine pores in the surface maps into speckle: sample them a couple of mips softer
+    for (const ch of ['roughnessmap_fragment', 'metalnessmap_fragment', 'normal_fragment_maps', 'aomap_fragment']) {
+      const soft = THREE.ShaderChunk[ch].replace(/texture2D\(\s*(\w+),\s*(\w+)\s*\)/g, 'texture2D( $1, $2, 2.0 )');
+      sh.fragmentShader = sh.fragmentShader.replace(`#include <${ch}>`, soft);
+    }
   };
   mat.customProgramCacheKey = () => 'wet' + (markings ? 'm' : '') + (reflection ? 'r' : '') + (nearFade ? 'n' : '');
   return mat;

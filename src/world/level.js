@@ -37,7 +37,7 @@ export class Level {
     const at = tiled(asph, roadLen / 4, 24 / 4);
     const roadMat2 = null;
     const roadMat = makeWet(new THREE.MeshStandardMaterial({
-      map: at.map, normalMap: at.normalMap, roughnessMap: at.arm, metalnessMap: at.arm, aoMap: at.arm, metalness: 0, roughness: 0.9, color: 0x48484e,
+      map: at.map, normalMap: at.normalMap, roughnessMap: at.arm, metalnessMap: at.arm, aoMap: at.arm, metalness: 0, roughness: 0.9, color: 0x2c2c30,
       normalScale: new THREE.Vector2(0.7, 0.7),
     }), { reflection: refl, wetness: 1, puddles: 0.6, uniforms: U, markings: true, nearFade: true });
     roadMat.metalness = 0.0; roadMat.envMapIntensity = 0.12;
@@ -533,7 +533,7 @@ export class Level {
         float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
         void main(){ float edge = pow(abs(dot(vN, vV)), 1.6);
           float fall = pow(vH, 1.5);
-          float dust = 0.6 + 0.4*n(vW.xy*1.5 + vec2(0.0, time*0.8)) ;
+          float dust = 0.3 + 0.7*n(vW.xy*1.2 + vec2(time*0.15, time*0.5)) * (0.5 + n(vW.xy*3.7 - vec2(0.0, time*0.9)));
           float streaks = 0.8 + 0.4*n(vec2(vW.x*14.0, vW.y*0.6 + time*9.0)) * rain;
           gl_FragColor = vec4(color * edge * fall * dust * streaks * 0.22, 1.0); }`,
     });
@@ -645,7 +645,7 @@ export class Level {
       const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.12, 10), amber); lamp.position.set(0.7, 1.12, 0); g.add(lamp);
       blinkers.push({ m: lamp, ph: rnd() * 6 });
       g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
-    this.aoSpots.push([x, z, 8.2, 3.4, 0.9]);
+    this.aoSpots.push([x, z, 8.8, 3.8, 1.0], [x, z, 7.4, 2.8, 1.0]);
     for (const wx of [-2.4, -0.6, 2.4]) for (const wz of [-1.2, 1.2]) this.aoSpots.push([x + wx, z + wz, 1.6, 0.8, 0.95]);
     };
     const cone = (x, z, tip = 0) => {
