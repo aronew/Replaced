@@ -40,7 +40,7 @@ export class Post {
       exposure: 0.86, vignette: 0.6, grain: 0.006, ca: 0.0018,
       saturation: 0.86, contrast: 1.12, lift: new THREE.Vector3(0.0, 0.004, 0.012),
       gain: new THREE.Vector3(1.04, 1.0, 0.96), blood: 0, flash: 0, radial: 0, radialCenter: new THREE.Vector2(0.5, 0.5),
-      letterbox: 0, desat: 0, hurt: 0, pixH: 300,
+      letterbox: 0, desat: 0, hurt: 0, pixH: 270,
     };
 
     this.cocQuad = new FullScreenQuad(new THREE.ShaderMaterial({

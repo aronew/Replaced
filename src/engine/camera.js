@@ -12,6 +12,7 @@ export class CameraRig {
     this.cine = null; this.cineW = 0;
     this.t = 0;
     this.dist = 16.5; this.height = 1.45;
+    this.pixH = 270;   // internal render rows: the follow camera moves in whole pixels of the play plane
   }
   shake(a) { this.trauma = Math.min(1, this.trauma + a); }
   kick(dx) { this.kickX += dx; }
@@ -29,7 +30,9 @@ export class CameraRig {
     const gp = new THREE.Vector3(tx, ty + this.height, this.dist);
     const gl = new THREE.Vector3(tx, ty + 3.0, 0);
     this.pos.lerp(gp, Math.min(1, dt * 4));
-    this.look.lerp(gl, Math.min(1, dt * 4.5));
+    // the follow view keeps a fixed orientation (look rides with the position), so pixel snapping below
+    // translates the image by whole pixels instead of resampling it every frame
+    this.look.set(this.pos.x, this.pos.y + (gl.y - gp.y), this.pos.z - this.dist);
     let p = this.pos.clone(), l = this.look.clone(), fov = this.baseFov;
     // cinematic blend
     const wTarget = this.cine ? 1 : 0;
@@ -56,7 +59,14 @@ export class CameraRig {
     p.x += n(1) * s * 0.35 + this.kickX; p.y += n(2) * s * 0.3;
     l.x += n(3) * s * 0.2 + this.kickX * 0.5; l.y += n(4) * s * 0.2;
     // handheld idle drift
-    p.x += Math.sin(this.t * 0.37) * 0.05; p.y += Math.sin(this.t * 0.51) * 0.04;
+    const dx = Math.sin(this.t * 0.37) * 0.05, dy = Math.sin(this.t * 0.51) * 0.04;
+    p.x += dx; p.y += dy; l.x += dx; l.y += dy;
+    // pixel snap: outside cinematics, quantize the camera to the world size of one render pixel on the play plane
+    if (this.pixH > 0 && this.cineW < 0.002 && this.punchAmt < 0.002) {
+      const ws = 2 * this.dist * Math.tan(THREE.MathUtils.degToRad(fov) / 2) / this.pixH;
+      const sx = Math.round(p.x / ws) * ws - p.x, sy = Math.round(p.y / ws) * ws - p.y;
+      p.x += sx; p.y += sy; l.x += sx; l.y += sy;
+    }
     this.cam.position.copy(p);
     this.cam.lookAt(l);
     this.cam.rotateZ(n(5) * s * 0.03);
