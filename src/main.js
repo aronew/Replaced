@@ -5,6 +5,7 @@ if (q.has('nohud')) document.documentElement.classList.add('nohud');
 const opts = {
   capture: q.has('capture'), autoplay: q.has('autoplay'), skipTitle: q.has('play') || q.has('capture') || q.has('autoplay'),
   startX: q.has('x') ? parseFloat(q.get('x')) : undefined,
+  room: q.get('room') || undefined,
 };
 const loader = document.createElement('div');
 loader.id = 'loader'; loader.innerHTML = '<div class="l"><b>HOLLOW SIGNAL</b><i><s></s></i></div>';

@@ -51,7 +51,13 @@ export class Game {
 
   async init(onProgress) {
     const A = this.assets; A.onProgress = onProgress || (() => {});
-    await Promise.all([
+    // ?room=<id> loads a painted test room instead of the street (characters + pistol only, no environment kit)
+    const room = this.opts.room ? (await import('./rooms/index.js')).createRoom(this, this.opts.room) : null;
+    await Promise.all(room ? [
+      A.loadGLTF('xbot', 'chars/Xbot.glb'), A.loadGLTF('soldier', 'chars/Soldier.glb'),
+      A.loadGLTF('service_pistol', 'models/service_pistol/service_pistol.gltf'),
+      A.loadHDR('hdri/night.hdr').then((t) => { this.hdr = t; }), room.load(),
+    ] : [
       A.loadGLTF('xbot', 'chars/Xbot.glb'), A.loadGLTF('soldier', 'chars/Soldier.glb'),
       A.loadGLTF('apt', 'models/modular_urban_apartments_facade/modular_urban_apartments_facade.gltf'),
       A.loadGLTF('factory', 'models/modular_factory_facade/modular_factory_facade.gltf'),
@@ -68,9 +74,9 @@ export class Game {
       this.scene.environmentIntensity = 0.4;
     }
     this.setupLights();
-    this.level = new Level(this);
-    this.level.min = LEVEL_MIN; this.level.max = LEVEL_MAX;
-    this.level.groundAt = (x, y, z) => {
+    this.level = room || new Level(this);
+    if (!room) this.level.min = LEVEL_MIN, this.level.max = LEVEL_MAX;
+    if (!room) this.level.groundAt = (x, y, z) => {
       let gy = z < -6.1 && z > -11.5 ? 0.18 : 0;
       for (const s of this.level.solids) if (x >= s.x0 && x <= s.x1 && s.y1 <= y + 0.01 && s.y1 > gy && Math.abs(z) < 1.3) gy = s.y1;
       return gy;
@@ -78,7 +84,7 @@ export class Game {
     this.level.build();
     this.rain = new Rain(this.scene, this.uniforms, this.level.lamps);
     this.rain.mat.uniforms.lightCol.value = this.level.lampColors;
-    buildMist(this.scene, this.uniforms, this.level.lamps, this.level.lampColors, LEVEL_MIN, LEVEL_MAX);
+    buildMist(this.scene, this.uniforms, this.level.lamps, this.level.lampColors, this.level.min, this.level.max);
     this.fx = new FX(this);
     this.contact = new ContactShadows(this);
     this.level.addContactShadows?.(this.contact);
