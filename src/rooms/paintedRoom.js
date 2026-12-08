@@ -152,6 +152,7 @@ export class PaintedRoom {
 
   build() {
     const d = this.def, g = this.game;
+    if (d.post) Object.assign(g.post.params, d.post);
     for (const s of d.solids) this.solid(s.x0, s.x1, s.y0, s.y1, s);
     for (const s of d.spawns) this.spawns.push({ ...s });
     for (const [x, y, z, k, r, gg, b] of d.lamps) { this.lamps.push(new THREE.Vector4(x, y, z, k)); this.lampColors.push(new THREE.Color(r, gg, b)); }

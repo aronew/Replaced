@@ -18,6 +18,9 @@ export const testRoom = {
   title: 'Underpass checkpoint',
   min: 0.6, max: 47.4,
   paint: 'assets/rooms/test/paint.jpg',
+  // post-process overrides while this room is loaded: the painting is already soft, so the near field only gets a
+  // light depth-of-field blur (the street uses 1.0, which smeared the painted foreground)
+  post: { nearBlur: 0.3 },
 
   // ---------------------------------------------------------------- collision space
   solids: [
