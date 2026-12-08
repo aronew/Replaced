@@ -29,6 +29,8 @@ export class Enemy extends Actor {
   constructor(game, spawn) {
     const heavy = spawn.type === 'heavy';
     super(game, game.assets.models.soldier, { scale: heavy ? 1.18 : 1, clipNames: { idle: 'Idle', walk: 'Walk', run: 'Run' } });
+    // the soldier asset is authored facing -Z while poses and yaw assume +Z forward (like the player rig)
+    this.model.rotation.y += Math.PI;
     this.type = spawn.type; this.heavy = heavy;
     this.x = spawn.x; this.y = spawn.y || 0; this.facing = -1; this.yaw = -Math.PI / 2;
     this.hp = this.maxHp = heavy ? 260 : spawn.type === 'blade' ? 70 : 60;
@@ -64,8 +66,9 @@ export class Enemy extends Actor {
   update(dt) {
     const g = this.game, pl = g.player;
     this.stateT += dt; this.cd -= dt;
-    this.hitFlash = Math.max(0, this.hitFlash - dt * 9);
-    for (const m of this.mats) if (m.emissive && !/visor/i.test(m.name)) m.emissive.setRGB(this.hitFlash * 0.35, this.hitFlash * 0.12, this.hitFlash * 0.1);
+    this.hitFlash = Math.max(0, this.hitFlash - dt * 16);
+    const hf = this.hitFlash * this.hitFlash;
+    for (const m of this.mats) if (m.emissive && !/visor/i.test(m.name)) m.emissive.setRGB(hf * 0.22, hf * 0.2, hf * 0.19);
     if (this.dead) {
       this.vx *= 0.9; this.laser.visible = false;
       if (this.ragdoll) { this.ragdoll.step(dt); }

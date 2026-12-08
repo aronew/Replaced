@@ -147,7 +147,22 @@ export class Level {
     const glassify = (mat) => {
       if (!/glass/i.test(mat.name)) {
         const mm = mat.clone();
-        mm.color = mm.color.clone().multiplyScalar(0.5); mm.envMapIntensity = 0.6;
+        mm.color = mm.color.clone().multiplyScalar(0.55); mm.envMapIntensity = 0.8;
+        // cheap wall-wash: the 12 street-level lamps (shared with the rain) light the facade texture
+        const lamps = this.lamps, cols = this.lampColors;
+        mm.onBeforeCompile = (sh) => {
+          sh.uniforms.wLamps = { value: lamps }; sh.uniforms.wCols = { value: cols };
+          sh.fragmentShader = sh.fragmentShader
+            .replace('#include <common>', '#include <common>\nuniform vec4 wLamps[12]; uniform vec3 wCols[12];')
+            .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+              for (int i = 0; i < 12; i++) {
+                vec3 lv = (viewMatrix * vec4(wLamps[i].xyz, 1.0)).xyz + vViewPosition;
+                float d2 = dot(lv, lv);
+                float ndl = max(dot(normal, normalize(lv)), 0.0);
+                reflectedLight.directDiffuse += material.diffuseColor * wCols[i] * (wLamps[i].w * ndl * 1.1 / (1.0 + d2 * 0.22));
+              }`);
+        };
+        mm.customProgramCacheKey = () => 'wallwash';
         return mm;
       }
       const gm = new THREE.MeshStandardMaterial({ color: 0x0a0c10, roughness: 0.12, metalness: 0.9, emissive: 0xffffff, emissiveIntensity: 1.0, envMapIntensity: 0.12 });
@@ -368,8 +383,11 @@ export class Level {
     })();
     this.glowTex = glowTex;
     const lampXs = [];
-    for (let x = LEVEL_MIN + 4; x < LEVEL_MAX; x += 17) lampXs.push(x);
+    let ls = 7; const lr = () => (ls = (ls * 16807) % 2147483647) / 2147483647;
+    for (let x = LEVEL_MIN + 4; x < LEVEL_MAX; x += 13 + lr() * 9) lampXs.push(x);
+    const temps = [new THREE.Color(1.0, 0.55, 0.22), new THREE.Color(1.0, 0.72, 0.45), new THREE.Color(0.55, 0.85, 1.0), new THREE.Color(1.0, 0.5, 0.18), new THREE.Color(0.85, 0.9, 1.0)];
     lampXs.forEach((x, i) => {
+      const lampScale = 1.4 + lr() * 0.3;
       const z = -6.6;
       const grp = new THREE.Group();
       if (lp) for (const part of lp.parts) {
@@ -378,12 +396,12 @@ export class Level {
         const mesh = new THREE.Mesh(part.geometry, mat); mesh.castShadow = true; grp.add(mesh);
       }
       // the kit lamp is ~3.9m; scale up to a proper street light
-      grp.scale.setScalar(1.55);
+      grp.scale.setScalar(lampScale);
       grp.position.set(x, 0.18, z); grp.rotation.y = Math.PI / 2 * 0; scene.add(grp);
       const box = new THREE.Box3().setFromObject(grp);
       const headPos = new THREE.Vector3(x + (box.max.x - x) * 0.85, box.max.y - 0.25, z + 0.2);
-      const warm = i % 4 === 2 ? new THREE.Color(0.55, 0.85, 1.0) : new THREE.Color(1.0, 0.62, 0.3);
-      const spot = new THREE.SpotLight(warm, 160, 20, 0.7, 0.65, 1.7);
+      const warm = temps[Math.floor(lr() * temps.length)].clone().multiplyScalar(0.9 + lr() * 0.25);
+      const spot = new THREE.SpotLight(warm, 120 + lr() * 80, 20, 0.6 + lr() * 0.2, 0.65, 1.7);
       spot.position.copy(headPos); spot.target.position.set(headPos.x, 0, headPos.z + 1.5);
       spot.castShadow = i % 2 === 0; spot.shadow.mapSize.set(1024, 1024); spot.shadow.bias = -0.0004; spot.shadow.radius = 4;
       scene.add(spot, spot.target);
@@ -393,6 +411,13 @@ export class Level {
       glow.scale.set(1.0, 1.0, 1); glow.position.copy(headPos).add(new THREE.Vector3(0, -0.1, 0.3)); scene.add(glow);
       this.lamps.push(new THREE.Vector4(headPos.x, headPos.y, headPos.z, 3.0));
       this.lampColors.push(warm);
+      if (i % 5 === 3) { // a failing lamp that stutters
+        const base = spot.intensity, li = this.lamps.length - 1;
+        this.dynamic.push({ update: (dt, t) => {
+          const f = Math.sin(t * 23.0) * Math.sin(t * 7.3 + 1.0) > 0.35 ? 0.08 : 1;
+          spot.intensity = base * f; cone.visible = glow.visible = f > 0.5; this.lamps[li].w = 3.0 * f;
+        } });
+      }
     });
   }
 
@@ -431,9 +456,62 @@ export class Level {
     put('concrete_road_barrier_02', null, 120, 0, 1.6, -0.1);
     put('water_manhole_cover', null, 12, 0.005, 1.5);
     put('water_manhole_cover', null, 101, 0.005, -1.2);
+    this.buildMidground(put);
     // armored checkpoint trucks
     this.buildTruck(103, -4.9, 0);
     this.buildTruck(134, -4.9, 0.06);
+  }
+
+  buildMidground(put) {
+    const scene = this.scene;
+    let sd = 31; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+    const hz = this.hazardTex();
+    const woodMat = new THREE.MeshStandardMaterial({ map: hz, roughness: 0.55, metalness: 0.1 });
+    const legMat = new THREE.MeshStandardMaterial({ color: 0x1a1b1e, roughness: 0.5, metalness: 0.7 });
+    const coneMat = new THREE.MeshStandardMaterial({ color: 0xd2531a, roughness: 0.45 });
+    const coneBand = new THREE.MeshStandardMaterial({ color: 0xdedede, roughness: 0.3, emissive: 0x222222 });
+    const amber = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.55, 0.08).multiplyScalar(8) });
+    const amberOff = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 0.12, 0.02) });
+    const blinkers = [];
+    const sawhorse = (x, z, ry) => {
+      const g = new THREE.Group();
+      for (const y of [0.95, 0.62]) { const b = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.2, 0.04), woodMat); b.position.y = y; b.castShadow = true; g.add(b); }
+      for (const lx of [-0.75, 0.75]) for (const lz of [-0.22, 0.22]) {
+        const l = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.1, 0.05), legMat); l.position.set(lx, 0.5, lz * 0.5); l.rotation.x = lz > 0 ? -0.25 : 0.25; g.add(l);
+      }
+      const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.12, 10), amber); lamp.position.set(0.7, 1.12, 0); g.add(lamp);
+      blinkers.push({ m: lamp, ph: rnd() * 6 });
+      g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
+    };
+    const cone = (x, z, tip = 0) => {
+      const g = new THREE.Group();
+      const c = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.7, 14), coneMat); c.position.y = 0.38; c.castShadow = true; g.add(c);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.12, 0.1, 14, 1, true), coneBand); band.position.y = 0.45; g.add(band);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.04, 0.42), new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.6 })); base.position.y = 0.02; g.add(base);
+      g.position.set(x, 0, z); if (tip) { g.rotation.z = Math.PI / 2 * tip; g.position.y = 0.17; }
+      scene.add(g);
+    };
+    // checkpoint lines along the far lane, clustered so the midground reads as staged
+    const clusters = [8, 26, 47, 63, 79, 108, 128, 148, 162];
+    for (const cx of clusters) {
+      const z = -3.9 - rnd() * 1.2;
+      const k = rnd();
+      if (k < 0.45) { sawhorse(cx, z, (rnd() - 0.5) * 0.3); sawhorse(cx + 2.1 + rnd(), z - 0.2, (rnd() - 0.5) * 0.3); }
+      else if (k < 0.8) { put('concrete_road_barrier_02', null, cx, 0, z - 0.4, (rnd() - 0.5) * 0.3); put('concrete_road_barrier_02', null, cx + 2.2, 0, z - 0.5, (rnd() - 0.5) * 0.3); sawhorse(cx + 4.6, z, 0.1); }
+      else { put('concrete_road_barrier', null, cx, 0, z - 0.6, Math.PI / 2 + (rnd() - 0.5) * 0.2); }
+      for (let i = 0, n = 2 + Math.floor(rnd() * 3); i < n; i++) cone(cx - 1.5 + rnd() * 6, z + 0.4 + rnd() * 0.6, rnd() < 0.15 ? 1 : 0);
+      if (rnd() < 0.5) put('cardboard_box_01', null, cx + 5.5, 0, z - 0.8, rnd() * 3);
+      if (rnd() < 0.4) put('trashbag', null, cx - 1.8, 0, z - 0.6, rnd() * 3);
+    }
+    // low foreground bollards and debris in front of the play lane (kept low, out of focus)
+    const bollMat = new THREE.MeshStandardMaterial({ color: 0x1c1d20, roughness: 0.35, metalness: 0.8 });
+    const reflMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.6, 0.15).multiplyScalar(1.2) });
+    for (let x = LEVEL_MIN + 10; x < LEVEL_MAX; x += 6 + rnd() * 10) {
+      if (rnd() < 0.45) continue;
+      const b = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.85, 12), bollMat); b.position.set(x, 0.42, 4.6 + rnd() * 1.2); scene.add(b);
+      const r = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.05, 12), reflMat); r.position.set(b.position.x, 0.72, b.position.z); scene.add(r);
+    }
+    this.dynamic.push({ update: (dt, t) => { for (const b of blinkers) b.m.material = Math.sin(t * 5 + b.ph) > 0.3 ? amber : amberOff; } });
   }
 
   buildTruck(x, z, ry) {

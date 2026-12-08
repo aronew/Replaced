@@ -150,8 +150,8 @@ export class Post {
           float v = smoothstep(1.15, 0.25, length(vd) * (1.0 + vignette*0.4));
           col *= mix(1.0, v, vignette);
           // hurt / blood edge
-          float edge = smoothstep(0.35, 0.95, length((uv-0.5)*vec2(1.3,1.0)) * 1.25);
-          col = mix(col, col*vec3(0.55,0.05,0.04) + vec3(0.08,0.0,0.0), clamp(hurt*edge, 0.0, 1.0));
+          float edge = smoothstep(0.6, 1.15, length((uv-0.5)*vec2(1.3,1.0)) * 1.25);
+          col = mix(col, col*vec3(0.45,0.04,0.03) + vec3(0.03,0.0,0.0), clamp(hurt*edge*0.8, 0.0, 1.0));
           // blood on lens: refractive, absorbing droplets with specular rims
           if (blood > 0.001) {
             vec2 px = 1.0/vec2(512.0, 288.0);

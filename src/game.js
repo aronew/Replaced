@@ -88,7 +88,7 @@ export class Game {
 
   setupLights() {
     const hemi = new THREE.HemisphereLight(0x2a3550, 0x0a0806, 0.22); this.scene.add(hemi);
-    const moon = this.moon = new THREE.DirectionalLight(0x8fa8d8, 0.55);
+    const moon = this.moon = new THREE.DirectionalLight(0x8fa8d8, 0.8);
     moon.position.set(-12, 30, 18); moon.castShadow = true;
     moon.shadow.mapSize.set(2048, 2048); moon.shadow.camera.left = -22; moon.shadow.camera.right = 22; moon.shadow.camera.top = 16; moon.shadow.camera.bottom = -6;
     moon.shadow.bias = -0.0005; moon.shadow.normalBias = 0.02; moon.shadow.radius = 3;
@@ -178,7 +178,7 @@ export class Game {
     this.cameraRig.update(realDt * (scale < 0.1 ? 0.25 : 1), p);
     this.rain.update(this.camera3);
     // lights follow
-    this.moon.position.set(p.x - 12, 30, 18); this.moon.target.position.set(p.x + 4, 0, 0);
+    this.moon.position.set(p.x - 30, 16, 7); this.moon.target.position.set(p.x + 4, 0, -2);
     this.rim.position.set(p.x + 2, p.y + 5, -6); this.rim.target.position.set(p.x, p.y + 1, 0);
     this.fill.position.set(p.x - 1.5, p.y + 2.5, 3.5);
     // post params
