@@ -30,9 +30,24 @@ export const testRoom = {
     { x0: 30.6, x1: 32.4, y0: 1.8, y1: 3.0 },                   // crate stack on the dock
     { x0: 34.5, x1: 44.0, y0: 3.88, y1: 4.0, oneWay: true },    // scaffold catwalk
   ],
-  spawns: [
-    { x: 14, type: 'blade' }, { x: 23, type: 'rifle' }, { x: 39, y: 4.0, type: 'rifle' }, { x: 45.5, type: 'blade' },
+  // combat sectors (see world/encounters.js): walking in seals the sector, the squad engages, waves drop in;
+  // clearing the last one opens extraction at the gate
+  sectors: [
+    {
+      name: 'CHECKPOINT ALPHA', x0: 11.2, x1: 25.4, y: 0, cp: { x: 24, y: 0 },
+      squad: [{ x: 14, type: 'blade' }, { x: 23, type: 'rifle' }],
+      waves: [[{ x: 24, type: 'blade', drop: true }, { x: 13, type: 'blade', drop: true }, { x: 20, y: 4, type: 'drone' }]],
+    },
+    {
+      name: 'LOADING DOCK', x0: 25.4, x1: 47.2, y: 0, last: true,
+      squad: [{ x: 29, y: 1.8, type: 'rifle' }, { x: 39, y: 4.0, type: 'rifle' }, { x: 45.5, type: 'blade' }],
+      waves: [
+        [{ x: 44, type: 'blade', drop: true }, { x: 37, y: 4.0, type: 'rifle', drop: true }, { x: 40, y: 7, type: 'drone' }],
+        [{ x: 45, type: 'heavy', drop: true }, { x: 30, y: 5, type: 'drone' }],
+      ],
+    },
   ],
+  extract: { x: 45.5, beacon: 46.6 },
   // lamps feed rain / mist / particle lighting and real point lights for the characters: [x, y, z, intensity, r, g, b]
   lamps: [
     [13.6, 6.85, -6.8, 1.5, 1.0, 0.62, 0.3], [32.6, 6.85, -6.8, 1.5, 1.0, 0.62, 0.3], [51.6, 6.85, -6.8, 1.5, 1.0, 0.62, 0.3],

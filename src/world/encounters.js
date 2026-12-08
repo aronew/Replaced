@@ -3,7 +3,7 @@ import { Enemy } from '../actors/enemy.js';
 import { Drone } from '../actors/drone.js';
 
 /**
- * Core loop: the street is split into sectors. Walking into one seals it behind laser barriers,
+ * Core loop: the street is split into sectors (a level can bring its own: level.sectors, level.extract). Walking into one seals it behind laser barriers,
  * the resident squad engages, reinforcement waves drop in, and clearing it opens the way,
  * pays out score and health, and stores a checkpoint. Clearing the last sector opens extraction.
  */
@@ -71,15 +71,18 @@ export class Encounters {
     // extraction beacon: a cyan light curtain at the gate, lit once the last sector falls
     const bm = this.mat.clone(); bm.uniforms = { time: game.uniforms.time, amt: { value: 1 }, col: { value: new THREE.Color(0.25, 0.85, 1) } };
     this.beacon = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 16).translate(0, 8, 0), bm);
-    this.beacon.position.set(166, 0, 0.1); this.beacon.visible = false; game.scene.add(this.beacon);
+    this.sectors = game.level.sectors || SECTORS;
+    const ex = game.level.extract || { x: 165, beacon: 166 };
+    this.extractX = ex.x;
+    this.beacon.position.set(ex.beacon, 0, 0.1); this.beacon.visible = false; game.scene.add(this.beacon);
   }
 
   /** spawn the resident squads of every sector not yet cleared */
   populate() {
     const g = this.g;
-    for (let i = 0; i < SECTORS.length; i++) {
+    for (let i = 0; i < this.sectors.length; i++) {
       if (this.cleared.has(i)) continue;
-      for (const s of SECTORS[i].squad) { const e = this.spawn(s, false); e.sector = i; if (e.mech) e.bounds = [SECTORS[i].x0, SECTORS[i].x1]; }
+      for (const s of this.sectors[i].squad) { const e = this.spawn(s, false); e.sector = i; if (e.mech) e.bounds = [this.sectors[i].x0, this.sectors[i].x1]; }
     }
   }
 
@@ -130,13 +133,13 @@ export class Encounters {
     if (!g.started || p.dead) return;
     // enter
     if (this.active === null) {
-      for (let i = 0; i < SECTORS.length; i++) {
-        const s = SECTORS[i];
+      for (let i = 0; i < this.sectors.length; i++) {
+        const s = this.sectors[i];
         if (this.cleared.has(i)) continue;
         if (p.x > s.x0 + 1.2 && p.x < s.x1 - 0.5 && p.y > s.y - 0.6 && p.y < s.y + 3) { this.engage(i); break; }
       }
     } else {
-      const s = SECTORS[this.active], st = this.state;
+      const s = this.sectors[this.active], st = this.state;
       st.t += dt;
       // keep everyone in the fight
       for (const e of g.enemies) if (e.sector === this.active && !e.dead && !e.alerted && st.t > 0.6) { e.alerted = true; if (e.state === 'idle') e.state = 'combat'; }
@@ -153,7 +156,7 @@ export class Encounters {
       }
       g.hud.objective(`${s.name}  //  HOSTILES ${alive}  ·  WAVE ${st.wave + 1}/${s.waves.length + 1}`);
     }
-    if (this.extractOpen && !g.won && p.x > 165 && p.onGround) g.win();
+    if (this.extractOpen && !g.won && p.x > this.extractX && p.onGround) g.win();
     // barrier power-down animation
     for (let i = this.barriers.length - 1; i >= 0; i--) {
       const b = this.barriers[i];
@@ -162,7 +165,7 @@ export class Encounters {
   }
 
   engage(i) {
-    const g = this.g, s = SECTORS[i];
+    const g = this.g, s = this.sectors[i];
     this.active = i;
     this.state = { i, t: 0, wave: 0, queue: [] };
     this.addBarrier(s.x0, s.y); this.addBarrier(s.x1, s.y);
@@ -173,7 +176,7 @@ export class Encounters {
   }
 
   clear() {
-    const g = this.g, i = this.active, s = SECTORS[i], p = g.player;
+    const g = this.g, i = this.active, s = this.sectors[i], p = g.player;
     this.cleared.add(i); this.active = null; this.state = null;
     for (const b of this.barriers) if (b.dying === undefined) { b.dying = 0.5; g.fx.sparks(b.grp.position.clone().setY(b.grp.position.y + 1), new THREE.Vector3(0, 1, 0), 24, [1, 0.3, 0.1], 1, false); }
     const bonus = Math.round(500 * g.style.mult());
