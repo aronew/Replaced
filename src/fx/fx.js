@@ -42,7 +42,7 @@ export class FX {
     if (mist) for (let i = 0; i < 10 * amount; i++) {
       const sp = 0.5 + Math.random() * 2.5 * speed;
       this.blood.spawn(pos.x, pos.y, pos.z, dir.x * sp + (Math.random() - 0.5), dir.y * sp + (Math.random() - 0.3), (Math.random() - 0.5), {
-        life: 0.5 + Math.random() * 0.6, size: 0.12 + Math.random() * 0.2, grow: 0.9, color: [0.3, 0.01, 0.015], drag: 3, grav: 0.4, kind: 1, stretch: 0, alpha: 0.6,
+        life: 0.4 + Math.random() * 0.5, size: 0.08 + Math.random() * 0.14, grow: 0.9, color: [0.18, 0.006, 0.01], drag: 3, grav: 0.4, kind: 1, stretch: 0, alpha: 0.3,
       });
     }
   }
@@ -174,8 +174,8 @@ export class FX {
   }
 
   buildGibs(scene) {
-    const geo = new THREE.IcosahedronGeometry(1, 0);
-    const im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0x3a0306, roughness: 0.2, metalness: 0.1 }), 80);
+    const geo = new THREE.IcosahedronGeometry(1, 1); { const P = geo.attributes.position; for (let i = 0; i < P.count; i++) { const k = 0.75 + Math.sin(P.getX(i) * 9 + P.getY(i) * 5) * 0.25; P.setXYZ(i, P.getX(i) * k, P.getY(i) * k, P.getZ(i) * k); } geo.computeVertexNormals(); }
+    const im = new THREE.InstancedMesh(geo, new THREE.MeshPhysicalMaterial({ color: 0x2a0204, roughness: 0.35, metalness: 0.0, clearcoat: 1, clearcoatRoughness: 0.1 }), 80);
     im.count = 0; im.frustumCulled = false; im.castShadow = true; scene.add(im);
     this.gibsData = { max: 80, next: 0, data: [], mesh: im };
   }

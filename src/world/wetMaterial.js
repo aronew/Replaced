@@ -76,8 +76,8 @@ export function makeWet(mat, { reflection = null, wetness = 1, puddles = 0.5, un
           return n * 0.12;
         }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        vec4 nz = texture2D(tNoise, vWPos2.xz * 0.045);
-        vec4 nz2 = texture2D(tNoise, vWPos2.xz * 0.21 + 0.3);
+        vec4 nz = texture2D(tNoise, vWPos2.xz * vec2(0.075, 0.11));
+        vec4 nz2 = texture2D(tNoise, vWPos2.xz * vec2(0.23, 0.31) + 0.3);
         float puddle = smoothstep(0.55 - puddleAmt*0.25, 0.62 - puddleAmt*0.25, nz.r*0.8 + nz2.g*0.35) * wetness;
         float damp = clamp(wetness * (0.65 + nz2.r*0.5), 0.0, 1.0);
         roughnessFactor = max(mix(roughnessFactor, roughnessFactor*0.55, damp), 0.42);
@@ -90,7 +90,7 @@ export function makeWet(mat, { reflection = null, wetness = 1, puddles = 0.5, un
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.55, 0.53, 0.48), mk*0.8);
           roughnessFactor = mix(roughnessFactor, 0.45, mk*(1.0-puddle));
         ` : ''}
-        diffuseColor.rgb *= mix(1.0, 0.3, damp);
+        diffuseColor.rgb *= mix(1.0, 0.2, damp);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb*0.25, puddle);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         vec2 rn = rippleN(vWPos2.xz, rainTime) * rainAmt * puddle;
@@ -105,7 +105,7 @@ export function makeWet(mat, { reflection = null, wetness = 1, puddles = 0.5, un
           vec3 wn = (vec4(normal, 0.0) * viewMatrix).xyz;
           vec2 ruv = vReflUv.xy / vReflUv.w + wn.xz * vec2(0.06, 0.12) * (1.0 - puddle*0.6);
           float rough = clamp(roughnessFactor, 0.0, 1.0);
-          float lod = rough * 3.2;
+          float lod = mix(rough * 5.0, rough * 2.0, puddle);
           vec3 rc = vec3(0.0); float ws = 0.0;
           float streak = 0.035 + rough * 0.16;
           for (int i = -4; i <= 4; i++) {
@@ -113,7 +113,7 @@ export function makeWet(mat, { reflection = null, wetness = 1, puddles = 0.5, un
             rc += textureLod(tReflect, ruv + vec2(0.0, fi*streak), lod).rgb * w; ws += w;
           }
           rc /= ws;
-          float k = mix(0.25, 1.0, damp) * mix(1.0 - rough*0.6, 1.0, puddle);
+          float k = mix(0.2, 0.6, damp) * mix(0.45 * (1.0 - rough*0.4), 1.0, puddle);
           outgoingLight += rc * (fres*0.9 + 0.1) * k * reflStrength;
         }
         #include <opaque_fragment>`);

@@ -18,6 +18,7 @@ export class Level {
     this.lampColors = [];
     this.dynamic = [];       // objects with update(dt,t)
     this.strobes = [];
+    this.aoSpots = [];       // [x, z, w, d, strength] static contact-shadow pools
   }
 
   solid(x0, x1, y0, y1, opts = {}) { const s = { x0, x1, y0, y1, oneWay: false, ledge: true, ...opts }; this.solids.push(s); return s; }
@@ -35,7 +36,7 @@ export class Level {
     const at = tiled(asph, roadLen / 4, 24 / 4);
     const roadMat2 = null;
     const roadMat = makeWet(new THREE.MeshStandardMaterial({
-      map: at.map, normalMap: at.normalMap, roughnessMap: at.arm, metalnessMap: at.arm, aoMap: at.arm, metalness: 0, roughness: 0.9, color: 0x66666c,
+      map: at.map, normalMap: at.normalMap, roughnessMap: at.arm, metalnessMap: at.arm, aoMap: at.arm, metalness: 0, roughness: 0.9, color: 0x55555b,
       normalScale: new THREE.Vector2(0.7, 0.7),
     }), { reflection: refl, wetness: 1, puddles: 0.74, uniforms: U, markings: true });
     roadMat.metalness = 0.0;
@@ -79,6 +80,9 @@ export class Level {
 
     // -------- foreground silhouettes (blurred by DOF)
     this.buildForeground();
+
+    // -------- steam vents
+    this.buildSteam([[12, 1.5], [101, -1.2], [55, -3.2], [72, 2.4], [140, -2.6], [158, 1.0], [30, -9.0], [124, -9.2]]);
 
     // -------- enemy spawns
     this.spawns.push(
@@ -492,10 +496,12 @@ export class Level {
     }
     // parked covered cars on the far lane (z behind play plane)
     put('covered_car', null, 16, 0, -5.0, Math.PI / 2);
+    this.aoSpots.push([16, -5, 5.2, 2.6, 0.85], [117, -5, 5.2, 2.6, 0.85]);
     put('covered_car', null, 117, 0, -5.0, Math.PI / 2 + 0.05);
     // concrete barriers in the play lane (cover / vault)
     for (const x of [33, 96, 125]) {
       const grp = put('concrete_road_barrier', null, x, 0, 0, 0, 1.15);
+      this.aoSpots.push([x, 0, 2.6, 1.1, 0.8]);
       this.solid(x - 0.9, x + 0.9, 0, 0.95);
     }
     put('concrete_road_barrier_02', null, 30, 0, 1.4, 0.2);
@@ -528,6 +534,8 @@ export class Level {
       const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.12, 10), amber); lamp.position.set(0.7, 1.12, 0); g.add(lamp);
       blinkers.push({ m: lamp, ph: rnd() * 6 });
       g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
+    this.aoSpots.push([x, z, 8.2, 3.4, 0.9]);
+    for (const wx of [-2.4, -0.6, 2.4]) for (const wz of [-1.2, 1.2]) this.aoSpots.push([x + wx, z + wz, 1.6, 0.8, 0.95]);
     };
     const cone = (x, z, tip = 0) => {
       const g = new THREE.Group();
@@ -617,7 +625,7 @@ export class Level {
     for (const o of [hull, cab]) { o.castShadow = true; o.receiveShadow = true; }
     g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, color: new THREE.Color(1, 0.9, 0.75).multiplyScalar(5), blending: THREE.AdditiveBlending, depthWrite: false }));
-    glow.scale.set(3, 1.6, 1); glow.position.set(3.95, 1.45, 0); g.add(glow);
+    glow.material.color.multiplyScalar(0.4); glow.scale.set(2.2, 1.1, 1); glow.position.set(3.95, 1.45, 0); g.add(glow);
     this.lamps.push(new THREE.Vector4(x + 3.8, 1.7, z, 2.5)); this.lampColors.push(new THREE.Color(1, 0.9, 0.8));
     const ph = x * 0.13;
     this.dynamic.push({ update: (dt, t) => {
@@ -643,6 +651,7 @@ export class Level {
       frame.position.set(x + len / 2, y + 2.56, 0); scene.add(frame);
       const f2 = frame.clone(); f2.position.y = y + 0.06; scene.add(f2);
       this.solid(x, x + len, y, y + 2.6);
+      if (y < 0.1) this.aoSpots.push([x + len / 2, 0, len + 0.9, 3.4, 0.85]);
     };
     // container steps to the catwalk
     container(40, 0, 6.1, contColors[0]);
@@ -849,8 +858,8 @@ export class Level {
       const amberL = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.35, 0.05).multiplyScalar(5) });
       for (let x = LEVEL_MIN + 14; x < LEVEL_MAX + 10; x += 28 + rnd() * 18) {
         const z = 7.2 + rnd() * 1.5;
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.17, 14, 10), poleMat); pole.position.set(x, 7, z); scene.add(pole);
-        const bar = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.12, 0.12), poleMat); bar.position.set(x, 11.5, z); scene.add(bar);
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.13, 5.6, 10), poleMat); pole.position.set(x, 2.8, z); scene.add(pole);
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.8, 0.06), metal); bar.position.set(x, 4.9, z + 0.12); scene.add(bar);
         const box = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.7, 0.35), metal); box.position.set(x, 3.2, z + 0.25); scene.add(box);
         const l = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), amberL); l.position.set(x + 0.1, 3.5, z + 0.43); scene.add(l);
       }
@@ -859,10 +868,10 @@ export class Level {
       g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, 32); g.lineTo(32, 0); g.lineTo(64, 32); g.lineTo(32, 64); g.closePath(); g.stroke();
       const ft = new THREE.CanvasTexture(c); ft.wrapS = ft.wrapT = THREE.RepeatWrapping;
       for (const [fx0, fx1] of [[2, 14], [58, 71], [120, 133]]) {
-        const len = fx1 - fx0; const tex = ft.clone(); tex.repeat.set(len * 3, 2.2 * 3); tex.needsUpdate = true;
+        const len = fx1 - fx0; const tex = ft.clone(); tex.repeat.set(len * 3, 1.0 * 3); tex.needsUpdate = true;
         const fm = new THREE.MeshStandardMaterial({ color: 0x3a3d42, metalness: 0.7, roughness: 0.4, alphaMap: tex, alphaTest: 0.5, side: THREE.DoubleSide });
-        const f = new THREE.Mesh(new THREE.PlaneGeometry(len, 2.2), fm); f.position.set((fx0 + fx1) / 2, 1.1, 6.2); scene.add(f);
-        for (let x = fx0; x <= fx1; x += 3) { const ps = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.3, 6), metal); ps.position.set(x, 1.15, 6.2); scene.add(ps); }
+        const f = new THREE.Mesh(new THREE.PlaneGeometry(len, 1.0), fm); f.position.set((fx0 + fx1) / 2, 0.5, 6.2); scene.add(f);
+        for (let x = fx0; x <= fx1; x += 3) { const ps = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.1, 6), metal); ps.position.set(x, 0.55, 6.2); scene.add(ps); }
       }
     }
     const m = new THREE.MeshStandardMaterial({ color: 0x0b0c0e, roughness: 0.5, metalness: 0.8 });
@@ -875,6 +884,41 @@ export class Level {
   }
 
   update(dt, t) { for (const d of this.dynamic) d.update(dt, t); }
+
+  buildSteam(spots) {
+    const U = this.game.uniforms, scene = this.scene;
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      uniforms: { time: U.time, lamps: { value: this.lamps }, cols: { value: this.lampColors } },
+      vertexShader: `varying vec2 vUv; varying vec3 vW; uniform vec4 lamps[12]; uniform vec3 cols[12]; varying vec3 vL;
+        void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz;
+          vec3 l = vec3(0.05, 0.06, 0.08);
+          for (int i = 0; i < 12; i++) { vec3 d = lamps[i].xyz - w.xyz; l += cols[i] * lamps[i].w / (1.0 + dot(d, d) * 0.12); }
+          vL = l; gl_Position = projectionMatrix * viewMatrix * w; }`,
+      fragmentShader: `varying vec2 vUv; varying vec3 vW; varying vec3 vL; uniform float time;
+        float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
+        float fbm(vec2 p){ float a = 0.0, w = 0.5; for (int i = 0; i < 4; i++) { a += n(p) * w; p *= 2.03; w *= 0.5; } return a; }
+        void main(){
+          vec2 uv = vUv; float y = uv.y;
+          float spread = mix(0.12, 0.5, y);
+          float cx = abs(uv.x - 0.5 - (fbm(vec2(y * 2.0, time * 0.3 + vW.x)) - 0.5) * 0.35 * y);
+          float body = smoothstep(spread, 0.0, cx);
+          float f = fbm(vec2(uv.x * 3.0 + vW.x, y * 2.5 - time * 0.9));
+          f = smoothstep(0.35, 0.85, f + 0.25 * (1.0 - y));
+          float a = body * f * smoothstep(0.0, 0.08, y) * smoothstep(1.0, 0.45, y);
+          gl_FragColor = vec4(vL * a * 0.12, 1.0);
+        }`,
+    });
+    for (const [x, z] of spots) {
+      for (let k = 0; k < 2; k++) {
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 4.2).translate(0, 2.1, 0), mat);
+        m.position.set(x + k * 0.3, z < -6 ? 0.18 : 0, z); m.rotation.y = k * 1.2 - 0.6; m.renderOrder = 7; scene.add(m);
+      }
+    }
+  }
+
+  addContactShadows(cs) { for (const [x, z, w, d, k] of this.aoSpots) cs.addStatic(x, z, w, d, k); }
 }
 
 function makeCorrugationNormal() {

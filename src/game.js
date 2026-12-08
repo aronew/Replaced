@@ -17,6 +17,7 @@ import { Finishers } from './actors/finishers.js';
 import { HUD } from './ui/hud.js';
 import { Bot } from './bot.js';
 import { installHeightFog } from './engine/heightFog.js';
+import { ContactShadows } from './fx/contact.js';
 
 installHeightFog();
 
@@ -79,6 +80,8 @@ export class Game {
     this.rain.mat.uniforms.lightCol.value = this.level.lampColors;
     buildMist(this.scene, this.uniforms, this.level.lamps, this.level.lampColors, LEVEL_MIN, LEVEL_MAX);
     this.fx = new FX(this);
+    this.contact = new ContactShadows(this);
+    this.level.addContactShadows?.(this.contact);
     this.gore = new Gore(this);
     this.combat = new Combat(this);
     this.finishers = new Finishers(this);
@@ -175,6 +178,7 @@ export class Game {
     } else { p.updateLoco(dt, 0); p.animate(dt); p.attach(dt); p.scarf.update(dt); for (const e of this.enemies) e.update(0.0001); }
     this.gore.update(dt);
     this.fx.update(dt);
+    this.contact.update();
     this.level.update(dt, this.time);
     this.updateProps(dt);
     // camera
