@@ -98,7 +98,7 @@ export class Post {
     this.dirt = makeLensDirt();
     this.finalQuad = new FullScreenQuad(new THREE.ShaderMaterial({
       uniforms: {
-        tColor: { value: null }, tBloom: { value: null }, tDirt: { value: this.dirt }, time: { value: 0 },
+        tColor: { value: null }, tBloom: { value: null }, tDirt: { value: this.dirt }, time: { value: 0 }, rainAmt: { value: 1 },
         exposure: { value: 1 }, vignette: { value: 0.5 }, grain: { value: 0.05 }, ca: { value: 0.002 },
         saturation: { value: 1 }, contrast: { value: 1 }, lift: { value: new THREE.Vector3() }, gain: { value: new THREE.Vector3(1, 1, 1) },
         blood: { value: 0 }, flash: { value: 0 }, radial: { value: 0 }, radialCenter: { value: new THREE.Vector2(0.5, 0.5) },
@@ -112,7 +112,7 @@ export class Post {
           const mat3 ACESInputMat = mat3(vec3(0.59719,0.07600,0.02840), vec3(0.35458,0.90834,0.13383), vec3(0.04823,0.01566,0.83777));
           const mat3 ACESOutputMat = mat3(vec3(1.60475,-0.10208,-0.00327), vec3(-0.53108,1.10813,-0.07276), vec3(-0.07367,-0.00605,1.07602));
           color = ACESInputMat * (color / 0.6); color = RRTAndODTFit(color); color = ACESOutputMat * color; return clamp(color, 0.0, 1.0); }
-        uniform sampler2D tColor, tDirt, tBloodMask; uniform float time, exposure, vignette, grain, ca, saturation, contrast, blood, flash, radial, letterbox, desat, hurt, aspect;
+        uniform sampler2D tColor, tDirt, tBloodMask; uniform float rainAmt; uniform float time, exposure, vignette, grain, ca, saturation, contrast, blood, flash, radial, letterbox, desat, hurt, aspect;
         uniform vec3 lift, gain; uniform vec2 radialCenter; varying vec2 vUv;
         float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
         vec3 sampleCA(vec2 uv){
@@ -131,6 +131,27 @@ export class Post {
           vec3 bl = textureLod(tColor, uv, 0.0).rgb;
           float lum0 = dot(col, vec3(0.2126,0.7152,0.0722));
           col += texture2D(tDirt, uv).rgb * clamp(lum0 - 0.6, 0.0, 6.0) * 0.06;
+          // screen-space rain: thin streak layers that only show where light is nearby (lit rain against dark)
+          {
+            vec3 halo = (texture2D(tColor, uv + vec2(0.04, 0.0)).rgb + texture2D(tColor, uv - vec2(0.04, 0.0)).rgb
+                       + texture2D(tColor, uv + vec2(0.0, 0.06)).rgb + texture2D(tColor, uv - vec2(0.0, 0.06)).rgb + col) * 0.2;
+            float hl = dot(halo, vec3(0.2126,0.7152,0.0722));
+            float rs = 0.0;
+            for (int k = 0; k < 2; k++) {
+              float fk = float(k);
+              float cols = mix(260.0, 120.0, fk);
+              vec2 q = vec2(uv.x * aspect * cols / aspect + uv.y * 7.0 * (0.8 + fk * 0.4), uv.y);
+              float cid = floor(q.x);
+              float r1 = hash12(vec2(cid, 3.1 + fk)), r2 = hash12(vec2(cid, 9.7 + fk));
+              float fx = fract(q.x) - 0.5;
+              float y = fract(uv.y * (0.9 + r1 * 0.6) + time * (1.6 + r2 * 0.9 + fk * 0.6) + r2 * 17.0);
+              float len = mix(0.045, 0.11, fk) * (0.6 + r1 * 0.8);
+              float seg = smoothstep(0.0, len * 0.3, y) * smoothstep(len, len * 0.5, y);
+              float w = smoothstep(mix(0.16, 0.22, fk), 0.0, abs(fx));
+              rs += seg * w * step(0.55 - fk * 0.15, r1) * mix(0.6, 1.0, fk);
+            }
+            col += halo * rs * smoothstep(0.03, 0.6, hl) * 0.9 * rainAmt;
+          }
           col *= exposure;
           col += flash * vec3(1.0, 0.95, 0.9);
           // grade in linear

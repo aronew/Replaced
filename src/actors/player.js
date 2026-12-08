@@ -21,6 +21,7 @@ export class Player extends Actor {
     this.kills = 0; this.comboCount = 0; this.comboTimer = 0;
     this.state = 'move';
     this.scarf = new Scarf(game, this);
+    this.coat = new Coat(game, this);
     this.trail = null;
   }
 
@@ -70,8 +71,8 @@ export class Player extends Actor {
     this.gunT = Math.max(0, this.gunT - dt);
     this.comboTimer -= dt; if (this.comboTimer <= 0) this.comboCount = 0;
     this.hitFlash = Math.max(0, this.hitFlash - dt * 4);
-    if (this.dead) { this.physics(dt); this.animate(dt); this.ragdoll?.step(dt); this.attach(dt); return; }
-    if (this.state === 'finisher') { this.tickAction(dt); this.animate(dt); this.attach(dt); return; }
+    if (this.dead) { this.physics(dt); this.animate(dt); this.ragdoll?.step(dt); this.attach(dt); this.scarf.update(dt); this.coat.update(dt); return; }
+    if (this.state === 'finisher') { this.tickAction(dt); this.animate(dt); this.attach(dt); this.scarf.update(dt); this.coat.update(dt); return; }
 
     const mx = input.axisX;
     const busy = !!this.action && this.action.lock;
@@ -159,6 +160,7 @@ export class Player extends Actor {
     this.animate(dt);
     this.attach(dt);
     this.scarf.update(dt);
+    this.coat.update(dt);
   }
 
   blockedAbove() {
@@ -371,6 +373,98 @@ class Scarf {
       this.pos.set([p.x - side.x + twist.x, p.y - side.y, p.z - side.z + twist.z], i * 6);
       this.pos.set([p.x + side.x - twist.x, p.y + side.y, p.z + side.z - twist.z], i * 6 + 3);
     }
+    this.geo.attributes.position.needsUpdate = true; this.geo.computeVertexNormals();
+  }
+}
+
+/** Long coat skirt: a verlet cloth grid pinned around the hips, colliding with the legs. */
+class Coat {
+  constructor(game, owner) {
+    this.owner = owner;
+    const C = this.C = 13, R = this.R = 8;
+    this.segV = 0.092;
+    this.p = []; this.o = [];
+    for (let i = 0; i < C * R; i++) { this.p.push(new THREE.Vector3()); this.o.push(new THREE.Vector3()); }
+    const geo = new THREE.BufferGeometry();
+    this.pos = new Float32Array(C * R * 3);
+    const uv = new Float32Array(C * R * 2), idx = [];
+    for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+      uv.set([c / (C - 1), 1 - r / (R - 1)], (r * C + c) * 2);
+      if (r < R - 1 && c < C - 1) { const a = r * C + c; idx.push(a, a + C, a + 1, a + 1, a + C, a + C + 1); }
+    }
+    geo.setIndex(idx); geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    this.geo = geo;
+    const mat = new THREE.MeshPhysicalMaterial({ color: 0x15161a, roughness: 0.78, sheen: 1, sheenRoughness: 0.5, sheenColor: new THREE.Color(0.18, 0.2, 0.26), side: THREE.DoubleSide, envMapIntensity: 0.8 });
+    mat.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        float hem = smoothstep(0.06, 0.0, vUv2c.y);
+        float seamC = smoothstep(0.015, 0.0, abs(fract(vUv2c.x * 4.0) - 0.5) - 0.48);
+        diffuseColor.rgb *= (1.0 - seamC * 0.5) * (1.0 + hem * 0.6);`)
+        .replace('#include <common>', '#include <common>\nvarying vec2 vUv2c;');
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vUv2c;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvUv2c = uv;');
+    };
+    this.mesh = new THREE.Mesh(geo, mat);
+    this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.mesh.receiveShadow = true;
+    game.scene.add(this.mesh);
+    this.init = false; this.restH = [];
+  }
+  pin(c, out) {
+    const rig = this.owner.rig, b = rig.b;
+    const a = THREE.MathUtils.lerp(-2.25, 2.25, c / (this.C - 1));
+    b.hips.getWorldPosition(out);
+    _v.set(Math.sin(a) * 0.2, 0.06, -Math.cos(a) * 0.16).applyQuaternion(rig.rootQ);
+    return out.add(_v);
+  }
+  update(dt) {
+    const { C, R } = this, rig = this.owner.rig, b = rig.b;
+    const pins = []; for (let c = 0; c < C; c++) pins.push(this.pin(c, new THREE.Vector3()));
+    const down = new THREE.Vector3(0, -1, 0);
+    if (!this.init) {
+      for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) { const i = r * C + c; this.p[i].copy(pins[c]).addScaledVector(down, r * this.segV); this.o[i].copy(this.p[i]); }
+      const base = pins[0].distanceTo(pins[1]);
+      for (let r = 0; r < R; r++) this.restH.push(base * (1 + r * 0.07));
+      this.init = true;
+    }
+    // leg capsules for collision
+    const caps = [];
+    for (const [a, c2] of [['lLeg', 'lShin'], ['lShin', 'lFoot'], ['rLeg', 'rShin'], ['rShin', 'rFoot']]) caps.push([b[a].getWorldPosition(new THREE.Vector3()), b[c2].getWorldPosition(new THREE.Vector3())]);
+    const t = performance.now() / 1000;
+    const vx = this.owner.vx || 0;
+    const steps = 3, h = Math.min(dt, 1 / 30) / steps;
+    const seg = new THREE.Vector3(), cp = new THREE.Vector3(), d = new THREE.Vector3();
+    for (let s = 0; s < steps; s++) {
+      for (let r = 1; r < R; r++) for (let c = 0; c < C; c++) {
+        const i = r * C + c, p = this.p[i], o = this.o[i];
+        d.copy(p).sub(o).multiplyScalar(0.965); o.copy(p); p.add(d);
+        p.y -= 9.8 * h * h;
+        const k = r / R;
+        p.x += (-vx * 0.9 + Math.sin(t * 6 + c * 0.6 + r) * 0.8) * h * h * 6 * k;
+        p.z += Math.sin(t * 9 + c) * h * h * 3 * k;
+      }
+      for (let c = 0; c < C; c++) this.p[c].copy(pins[c]);
+      for (let it = 0; it < 5; it++) {
+        for (let r = 1; r < R; r++) for (let c = 0; c < C; c++) {
+          const a = this.p[(r - 1) * C + c], q = this.p[r * C + c];
+          d.copy(q).sub(a); const l = d.length() || 1e-5; q.copy(a).addScaledVector(d, this.segV / l);
+        }
+        for (let r = 1; r < R; r++) for (let c = 1; c < C; c++) {
+          const a = this.p[r * C + c - 1], q = this.p[r * C + c];
+          d.copy(q).sub(a); const l = d.length() || 1e-5; const diff = (l - this.restH[r]) / l * 0.5;
+          a.addScaledVector(d, diff); q.addScaledVector(d, -diff);
+        }
+        for (let i = C; i < C * R; i++) {
+          const p = this.p[i];
+          for (const [a, e] of caps) {
+            seg.copy(e).sub(a); const L2 = seg.lengthSq() || 1e-6;
+            const tt = THREE.MathUtils.clamp(cp.copy(p).sub(a).dot(seg) / L2, 0, 1);
+            cp.copy(a).addScaledVector(seg, tt); d.copy(p).sub(cp); const dl = d.length();
+            if (dl < 0.12) p.copy(cp).addScaledVector(dl > 1e-5 ? d.divideScalar(dl) : _v.set(0, 0, -1).applyQuaternion(rig.rootQ), 0.12);
+          }
+          if (p.y < 0.03) p.y = 0.03;
+        }
+      }
+    }
+    for (let i = 0; i < C * R; i++) this.pos.set([this.p[i].x, this.p[i].y, this.p[i].z], i * 3);
     this.geo.attributes.position.needsUpdate = true; this.geo.computeVertexNormals();
   }
 }

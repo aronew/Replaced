@@ -16,6 +16,9 @@ import { Combat } from './actors/combat.js';
 import { Finishers } from './actors/finishers.js';
 import { HUD } from './ui/hud.js';
 import { Bot } from './bot.js';
+import { installHeightFog } from './engine/heightFog.js';
+
+installHeightFog();
 
 export class Game {
   constructor(container, opts = {}) {

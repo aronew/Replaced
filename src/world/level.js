@@ -171,10 +171,33 @@ export class Level {
         sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;')
           .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
             #if defined(USE_COLOR)
-              float blinds = 0.6 + 0.4*step(0.35, fract(vWorldP.y*9.0));
-              float grad = 0.55 + 0.45*smoothstep(0.0, 1.0, fract(vWorldP.y/3.0 + 0.2));
-              float curtain = smoothstep(0.2, 0.5, abs(fract(vWorldP.x/3.0) - 0.5)*2.0);
-              totalEmissiveRadiance = vColor.rgb * blinds * grad * mix(1.0, 0.35, curtain) * 1.4;
+              // interior mapping: ray-trace a 3x3x3 m room box behind each window
+              vec3 V = normalize(vWorldP - cameraPosition);
+              vec2 cell = floor(vec2(vWorldP.x / 3.0, (vWorldP.y - 0.18) / 3.0));
+              vec3 rp = vec3(fract(vWorldP.x / 3.0) * 3.0, fract((vWorldP.y - 0.18) / 3.0) * 3.0, 0.0);
+              float tx = V.x > 0.0 ? (3.0 - rp.x) / V.x : -rp.x / min(V.x, -1e-4);
+              float ty = V.y > 0.0 ? (3.0 - rp.y) / V.y : -rp.y / min(V.y, -1e-4);
+              float tz = 3.0 / max(-V.z, 1e-3);
+              float t = min(min(tx, ty), tz);
+              vec3 h = rp + V * t;
+              float hr = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+              float hr2 = fract(hr * 17.31);
+              vec3 room;
+              vec3 wallC = mix(vec3(0.85, 0.78, 0.68), vec3(0.6, 0.72, 0.8), step(0.6, hr)) * (0.75 + 0.5 * fract(hr * 7.3));
+              if (t == tz) {
+                room = wallC;
+                float shelf = step(abs(h.x - (0.7 + hr * 1.6)), 0.3 + hr * 0.35) * step(h.y, 0.9 + hr * 1.1);
+                float frame = step(abs(h.x - (2.2 - hr)), 0.25) * step(abs(h.y - 1.9), 0.3) * step(0.5, hr2);
+                float figure = step(0.82, hr2) * step(length(vec2((h.x - 1.5) * 2.2, max(h.y - 1.1, 0.0) * 0.9)) + step(h.y, 0.0), 0.55) * step(0.2, h.y);
+                room *= (1.0 - shelf * 0.7) * (1.0 + frame * 0.5) * (1.0 - figure * 0.85);
+              } else if (t == ty) room = V.y > 0.0 ? vec3(0.42, 0.4, 0.38) : vec3(0.2, 0.17, 0.15);
+              else room = wallC * 0.45;
+              vec2 lc = vec2(0.8 + hr2 * 1.4, -1.2 - hr * 1.2);
+              float lamp = exp(-dot(h.xz - lc, h.xz - lc) * 2.5) * smoothstep(2.6, 3.0, h.y) * 3.0;
+              float pool = exp(-dot(h.xz - lc, h.xz - lc) * 0.5) * (t == tz ? smoothstep(0.0, 2.8, h.y) : 1.0);
+              room = room * (0.25 + 0.75 * pool) * (0.5 + 0.5 * exp(-t * 0.25)) + lamp;
+              float blinds = mix(1.0, 0.45 + 0.55 * step(0.4, fract(vWorldP.y * 9.0)), step(0.6, hr2) * step(1.6 + hr * 1.2, rp.y));
+              totalEmissiveRadiance = vColor.rgb * room * blinds * 1.5;
             #endif
             diffuseColor.rgb = vec3(0.02);`);
       };
