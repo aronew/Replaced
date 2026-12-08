@@ -5,7 +5,8 @@ if (q.has('nohud')) document.documentElement.classList.add('nohud');
 const opts = {
   capture: q.has('capture'), autoplay: q.has('autoplay'), skipTitle: q.has('play') || q.has('capture') || q.has('autoplay'),
   startX: q.has('x') ? parseFloat(q.get('x')) : undefined,
-  room: q.get('room') || undefined,
+  // ?room=<id> picks a painted room; a build can set a default with VITE_ROOM (the artifact host passes no query string)
+  room: q.get('room') || import.meta.env.VITE_ROOM || undefined,
 };
 const loader = document.createElement('div');
 loader.id = 'loader'; loader.innerHTML = '<div class="l"><b>HOLLOW SIGNAL</b><i><s></s></i></div>';

@@ -141,7 +141,7 @@ export class PaintedRoom {
 
   async load() {
     if (new URLSearchParams(location.search).has('clay')) return;
-    const url = (import.meta.env?.BASE_URL || '/') + this.def.paint;
+    const url = import.meta.env.BASE_URL + this.def.paint;
     try {
       const tex = await new THREE.TextureLoader().loadAsync(url);
       tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;

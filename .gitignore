@@ -3,3 +3,5 @@ dist
 .DS_Store
 dist-artifact
 art/rooms/*/seeds
+dist-room
+dist-room-build

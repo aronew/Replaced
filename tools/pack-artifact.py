@@ -6,8 +6,11 @@ decodes it and assembles an in-memory GLB (see Assets.loadGLTF).
 - .gltf + .bin  -> .gltf.json
 - .glb          -> .glb.json
 - .hdr          -> .hdr.json  ({"b64": ...}, decoded client-side by RGBELoader.parse)
-- textures are downscaled (512px props, 1k ground, 2k facades) and re-encoded to keep the upload small.
-Usage: python3 tools/pack-artifact.py dist out_dir
+- textures are downscaled (512px props, 1k ground, 2k facades) and re-encoded to keep the upload small;
+  painted-room strips (assets/rooms/) are left as painted.
+Usage: python3 tools/pack-artifact.py dist out_dir [keep]
+  keep: optional comma list of asset folders to ship (e.g. chars,hdri,models/service_pistol,rooms/test);
+        every other folder under assets/ that holds no build output is dropped
 """
 import base64, json, os, shutil, struct, sys
 from PIL import Image
@@ -15,6 +18,15 @@ from PIL import Image
 src, out = sys.argv[1], sys.argv[2]
 shutil.rmtree(out, ignore_errors=True)
 shutil.copytree(src, out)
+
+if len(sys.argv) > 3:
+    keep = [k.strip('/') for k in sys.argv[3].split(',') if k]
+    adir = os.path.join(out, 'assets')
+    for root, dirs, files in os.walk(adir, topdown=False):
+        rel = os.path.relpath(root, adir).replace(os.sep, '/')
+        if rel == '.': continue
+        if not any(rel == k or rel.startswith(k + '/') or k.startswith(rel + '/') for k in keep):
+            shutil.rmtree(root)
 
 def b64(b):
     return base64.b64encode(b).decode()
@@ -51,7 +63,7 @@ for root, _, files in os.walk(out):
 for root, _, files in os.walk(out):
     for f in files:
         p = os.path.join(root, f)
-        if f.lower().endswith(('.jpg', '.jpeg', '.png')):
+        if f.lower().endswith(('.jpg', '.jpeg', '.png')) and '/rooms/' not in p.replace(os.sep, '/'):
             im = Image.open(p)
             cap = 2048 if ('facade' in p or 'fire_escape' in p) else 1024 if '/textures/' in p.split('models')[0] else 512
             if max(im.size) > cap:
