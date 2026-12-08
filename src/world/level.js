@@ -152,8 +152,31 @@ export class Level {
         const lamps = this.lamps, cols = this.lampColors;
         mm.onBeforeCompile = (sh) => {
           sh.uniforms.wLamps = { value: lamps }; sh.uniforms.wCols = { value: cols };
+          sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;')
+            .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
+              #ifdef USE_INSTANCING
+                vWP = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+              #else
+                vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;
+              #endif`);
           sh.fragmentShader = sh.fragmentShader
-            .replace('#include <common>', '#include <common>\nuniform vec4 wLamps[12]; uniform vec3 wCols[12];')
+            .replace('#include <common>', `#include <common>
+              uniform vec4 wLamps[12]; uniform vec3 wCols[12]; varying vec3 vWP;
+              float gHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+              float gNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+                return mix(mix(gHash(i), gHash(i+vec2(1,0)), f.x), mix(gHash(i+vec2(0,1)), gHash(i+vec2(1,1)), f.x), f.y); }`)
+            .replace('#include <map_fragment>', `#include <map_fragment>
+              {
+                // rain leaks: long vertical streaks hanging under sills and cornices
+                float col = floor(vWP.x * 2.3);
+                float leak = gNoise(vec2(col * 3.7, vWP.y * 0.35)) * smoothstep(0.55, 0.95, gHash(vec2(col, 7.0)));
+                leak *= smoothstep(0.0, 0.6, fract(vWP.y / 3.0 + 0.1)) * 0.9;
+                float blotch = gNoise(vWP.xy * vec2(0.6, 0.9)) * gNoise(vWP.xy * 2.7 + 9.0);
+                float ground = 1.0 - smoothstep(0.2, 2.2, vWP.y);
+                float grime = clamp(leak * 0.55 + blotch * 0.45 + ground * 0.45, 0.0, 0.85);
+                diffuseColor.rgb *= 1.0 - grime * 0.6;
+                diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.9, 0.95, 1.05), gNoise(vWP.xy * 0.15));
+              }`)
             .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
               for (int i = 0; i < 12; i++) {
                 vec3 lv = (viewMatrix * vec4(wLamps[i].xyz, 1.0)).xyz + vViewPosition;
@@ -541,7 +564,12 @@ export class Level {
     const scene = this.scene, U = this.game.uniforms;
     const g = new THREE.Group();
     const at = this.armorTex();
-    const body = new THREE.MeshStandardMaterial({ map: at.map, roughnessMap: at.rough, bumpMap: at.bump, bumpScale: 2.5, color: 0x8a949c, roughness: 1, metalness: 0.7, envMapIntensity: 1.3 });
+    const body = new THREE.MeshStandardMaterial({ map: at.map, roughnessMap: at.rough, bumpMap: at.bump, bumpScale: 2.5, color: 0x9aa4ac, roughness: 0.85, metalness: 0.6, envMapIntensity: 2.6 });
+    body.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float rimT = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 3.0);
+        totalEmissiveRadiance += vec3(0.55, 0.62, 0.75) * rimT * 0.08 + diffuseColor.rgb * 0.035;`);
+    };
     const dark = new THREE.MeshStandardMaterial({ color: 0x0c0d0e, roughness: 0.8 });
     // armoured hull: extruded side profile with a sloped glacis, raked windscreen and bevelled edges
     const prof = new THREE.Shape();
@@ -696,7 +724,7 @@ export class Level {
     const add = (mesh, x, y, z, ry = 0) => { mesh.position.set(x, y, z); mesh.rotation.y = ry; scene.add(mesh); return mesh; };
     // vertical blade signs on the facades
     const vs = [
-      ['NOODLE', '#ff2a6d', 9], ['HOTEL', '#21e6ff', 35], ['夜市', '#ff6a00', 58], ['CLINIC', '#7dff6a', 82], ['BAR', '#ff2a6d', 110], ['電脳', '#b26bff', 137], ['ARCADE', '#21e6ff', 160],
+      ['NOODLE', '#ff2a6d', 9], ['HOTEL', '#21e6ff', 35], ['夜市', '#ff6a00', 58], ['CLINIC', '#2affd0', 82], ['BAR', '#ff2a6d', 110], ['電脳', '#b26bff', 137], ['ARCADE', '#21e6ff', 160],
     ];
     for (const [t, c, x] of vs) {
       const tex = neonTexture(t, { w: 160, h: 640, color: c, vertical: true, font: '900 104px "Arial Black", sans-serif', glow: 26 });
@@ -717,7 +745,7 @@ export class Level {
       const pl = new THREE.PointLight(new THREE.Color(c), 30, 14, 1.6); pl.position.set(x, y - 1, FACADE_Z + 4); scene.add(pl);
     }
     // small shop fronts glow at street level
-    const shop = [['RAMEN', '#ff6a00', 4], ['24H', '#21e6ff', 47], ['PAWN', '#ff2a6d', 93], ['リペア', '#7dff6a', 142]];
+    const shop = [['RAMEN', '#ff6a00', 4], ['24H', '#21e6ff', 47], ['PAWN', '#ff2a6d', 93], ['リペア', '#ffb020', 142]];
     for (const [t, c, x] of shop) {
       const tex = neonTexture(t, { w: 512, h: 160, color: c, font: '900 110px "Arial Black", sans-serif', glow: 22 });
       add(signMesh(tex, 2.6, 0.8, U, { intensity: 3.0 }), x, 3.6, FACADE_Z + 0.4);
@@ -729,7 +757,7 @@ export class Level {
     const scene = this.scene, U = this.game.uniforms;
     let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     // ---- glowing storefronts at street level
-    const shopCols = ['#ffb070', '#7fd8ff', '#ff6f9c', '#c8ff8a', '#ffd36a', '#9f8cff'];
+    const shopCols = ['#ffb070', '#7fd8ff', '#ff6f9c', '#ffe0b0', '#ffd36a', '#9f8cff'];
     const shopTex = (col) => {
       const c = document.createElement('canvas'); c.width = 256; c.height = 128; const g = c.getContext('2d');
       const gr = g.createLinearGradient(0, 0, 0, 128); gr.addColorStop(0, col); gr.addColorStop(1, '#1a1410');
@@ -813,6 +841,30 @@ export class Level {
 
   buildForeground() {
     const scene = this.scene;
+    // near-camera occluders: utility poles and a chain-link fence run, thrown out of focus by the DOF
+    {
+      let sd = 77; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+      const poleMat = new THREE.MeshStandardMaterial({ color: 0x15130f, roughness: 0.8, metalness: 0.1 });
+      const metal = new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.45, metalness: 0.8 });
+      const amberL = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.35, 0.05).multiplyScalar(5) });
+      for (let x = LEVEL_MIN + 14; x < LEVEL_MAX + 10; x += 28 + rnd() * 18) {
+        const z = 7.2 + rnd() * 1.5;
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.17, 14, 10), poleMat); pole.position.set(x, 7, z); scene.add(pole);
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.12, 0.12), poleMat); bar.position.set(x, 11.5, z); scene.add(bar);
+        const box = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.7, 0.35), metal); box.position.set(x, 3.2, z + 0.25); scene.add(box);
+        const l = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), amberL); l.position.set(x + 0.1, 3.5, z + 0.43); scene.add(l);
+      }
+      // fence panels: alpha-tested diamond mesh on dark posts
+      const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+      g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, 32); g.lineTo(32, 0); g.lineTo(64, 32); g.lineTo(32, 64); g.closePath(); g.stroke();
+      const ft = new THREE.CanvasTexture(c); ft.wrapS = ft.wrapT = THREE.RepeatWrapping;
+      for (const [fx0, fx1] of [[2, 14], [58, 71], [120, 133]]) {
+        const len = fx1 - fx0; const tex = ft.clone(); tex.repeat.set(len * 3, 2.2 * 3); tex.needsUpdate = true;
+        const fm = new THREE.MeshStandardMaterial({ color: 0x3a3d42, metalness: 0.7, roughness: 0.4, alphaMap: tex, alphaTest: 0.5, side: THREE.DoubleSide });
+        const f = new THREE.Mesh(new THREE.PlaneGeometry(len, 2.2), fm); f.position.set((fx0 + fx1) / 2, 1.1, 6.2); scene.add(f);
+        for (let x = fx0; x <= fx1; x += 3) { const ps = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.3, 6), metal); ps.position.set(x, 1.15, 6.2); scene.add(ps); }
+      }
+    }
     const m = new THREE.MeshStandardMaterial({ color: 0x0b0c0e, roughness: 0.5, metalness: 0.8 });
     // overhead cables
     const cm = new THREE.MeshBasicMaterial({ color: 0x020203 });
