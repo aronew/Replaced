@@ -136,7 +136,7 @@ export class Post {
           return texture2D(tColor, uv).rgb; // the scene is already rendered at the pixel grid
         }
         vec3 sampleCA(vec2 uv){
-          vec2 d = uv - 0.5; float k = ca * (1.0 + radial*6.0);
+          vec2 d = uv - 0.5; float k = ca * (pixH > 0.0 ? 0.0 : 1.0) * (1.0 + radial*6.0) + (pixH > 0.0 ? radial * 0.012 : 0.0);
           return vec3(boxTap(uv + d*k).r, boxTap(uv).g, boxTap(uv - d*k).b);
         }
         float bayer2(vec2 a){ a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }

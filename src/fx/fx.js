@@ -73,8 +73,8 @@ export class FX {
   }
 
   impactFlash(pos, color = [1, 0.9, 0.8], size = 0.6) {
-    this.add.spawn(pos.x, pos.y, pos.z, 0, 0, 0, { life: 0.08, size: size * 0.7, grow: size * 3, color: color.map((c) => c * 7), drag: 0, grav: 0, kind: 4 });
-    this.add.spawn(pos.x, pos.y, pos.z, 0, 0, 0, { life: 0.16, size: size * 0.4, grow: size * 7, color: color.map((c) => c * 0.45), drag: 0, grav: 0, kind: 4 });
+    this.add.spawn(pos.x, pos.y, pos.z, 0, 0, 0, { life: 0.07, size: size * 0.5, grow: size * 2.2, color: color.map((c) => c * 5), drag: 0, grav: 0, kind: 4 });
+    this.add.spawn(pos.x, pos.y, pos.z, 0, 0, 0, { life: 0.14, size: size * 0.3, grow: size * 3.5, color: color.map((c) => c * 0.3), drag: 0, grav: 0, kind: 4 });
   }
 
   muzzle(pos, dir, color = [1, 0.7, 0.35]) {

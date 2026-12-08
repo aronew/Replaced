@@ -39,7 +39,7 @@ export class Level {
     const roadMat = makeWet(new THREE.MeshStandardMaterial({
       map: at.map, normalMap: at.normalMap, roughnessMap: at.arm, metalnessMap: at.arm, aoMap: at.arm, metalness: 0, roughness: 0.9, color: 0x48484e,
       normalScale: new THREE.Vector2(0.7, 0.7),
-    }), { reflection: refl, wetness: 1, puddles: 0.6, uniforms: U, markings: true });
+    }), { reflection: refl, wetness: 1, puddles: 0.6, uniforms: U, markings: true, nearFade: true });
     roadMat.metalness = 0.0; roadMat.envMapIntensity = 0.12;
     const road = new THREE.Mesh(new THREE.PlaneGeometry(roadLen, 24), roadMat);
     road.rotation.x = -Math.PI / 2; road.position.set((LEVEL_MIN + LEVEL_MAX) / 2, 0, 5.9);
@@ -479,7 +479,7 @@ export class Level {
     const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return [c, c.getContext('2d')]; };
     let sd = 99; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
     const [c, g] = mk(), [rc, rg] = mk(), [bc, bg] = mk();
-    g.fillStyle = '#2a2f33'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#58626a'; g.fillRect(0, 0, W, H);
     rg.fillStyle = '#7a7a7a'; rg.fillRect(0, 0, W, H);
     bg.fillStyle = '#808080'; bg.fillRect(0, 0, W, H);
     // mottled paint + grime
@@ -683,7 +683,7 @@ export class Level {
     const scene = this.scene, U = this.game.uniforms;
     const g = new THREE.Group();
     const at = this.armorTex();
-    const body = new THREE.MeshStandardMaterial({ map: at.map, roughnessMap: at.rough, bumpMap: at.bump, bumpScale: 2.5, color: 0x9aa4ac, roughness: 0.85, metalness: 0.6, envMapIntensity: 2.6 });
+    const body = new THREE.MeshStandardMaterial({ map: at.map, roughnessMap: at.rough, bumpMap: at.bump, bumpScale: 2.5, color: 0xc4ccd2, roughness: 0.75, metalness: 0.45, envMapIntensity: 2.0 });
     const lamps = this.lamps, lcols = this.lampColors;
     body.onBeforeCompile = (sh) => {
       sh.uniforms.wLamps = { value: lamps }; sh.uniforms.wCols = { value: lcols };
@@ -697,7 +697,7 @@ export class Level {
         }`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float rimT = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 3.0);
-        totalEmissiveRadiance += vec3(0.55, 0.62, 0.75) * rimT * 0.08 + diffuseColor.rgb * 0.035;`);
+        totalEmissiveRadiance += vec3(0.55, 0.62, 0.75) * rimT * 0.3 + diffuseColor.rgb * vec3(0.07, 0.08, 0.1);`);
     };
     const dark = new THREE.MeshStandardMaterial({ color: 0x0c0d0e, roughness: 0.8 });
     // armoured hull: extruded side profile with a sloped glacis, raked windscreen and bevelled edges

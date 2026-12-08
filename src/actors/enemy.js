@@ -59,7 +59,8 @@ export class Enemy extends Actor {
         mat.onBeforeCompile = (sh) => {
           sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
             float rimF = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
-            totalEmissiveRadiance += vec3(1.0, 0.5, 0.32) * rimF * 0.22;`);
+            float keyL = max(dot(normalize(vNormal), normalize(vec3(-0.45, 0.55, 0.7))), 0.0);
+            totalEmissiveRadiance += vec3(1.0, 0.5, 0.32) * rimF * 0.22 + diffuseColor.rgb * vec3(0.7, 0.72, 0.8) * keyL * 0.1;`);
         };
       }
       m.material = mat;

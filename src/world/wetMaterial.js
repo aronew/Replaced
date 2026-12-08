@@ -30,7 +30,7 @@ export function getNoiseTex() {
  * Upgrades a MeshStandardMaterial into a rain-soaked surface: puddles, rain ripples, streaky planar reflections.
  * opts.reflection: PlanarReflection or null (falls back to env-only wetness)
  */
-export function makeWet(mat, { reflection = null, wetness = 1, puddles = 0.5, uniforms, markings = false, worldScale = 1 } = {}) {
+export function makeWet(mat, { reflection = null, wetness = 1, puddles = 0.5, uniforms, markings = false, worldScale = 1, nearFade = false } = {}) {
   mat.userData.wet = true;
   const u = {
     tReflect: { value: reflection ? reflection.rt.texture : null },
@@ -119,8 +119,9 @@ export function makeWet(mat, { reflection = null, wetness = 1, puddles = 0.5, un
           float k = mix(0.1, 0.3, damp) * mix(0.3 * (1.0 - rough*0.5), 3.0, puddle);
           outgoingLight += rc * (fres*0.9 + 0.1) * k * reflStrength;
         }
+        ${nearFade ? 'outgoingLight *= mix(1.0, 0.3, smoothstep(4.0, 10.0, vWPos2.z)); // keep the defocused near road dark' : ''}
         #include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => 'wet' + (markings ? 'm' : '') + (reflection ? 'r' : '');
+  mat.customProgramCacheKey = () => 'wet' + (markings ? 'm' : '') + (reflection ? 'r' : '') + (nearFade ? 'n' : '');
   return mat;
 }

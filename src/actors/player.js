@@ -44,7 +44,9 @@ export class Player extends Actor {
           `}`)
           .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           float fres = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 4.0);
-          totalEmissiveRadiance += vec3(0.25, 0.7, 1.0) * fres * 0.3;`);
+          // character key: a camera-side soft key (view space) so the hero reads against the backlit street
+          float keyL = max(dot(normalize(vNormal), normalize(vec3(-0.45, 0.55, 0.7))), 0.0);
+          totalEmissiveRadiance += vec3(0.25, 0.7, 1.0) * fres * 0.3 + diffuseColor.rgb * (vec3(0.85, 0.82, 0.78) * keyL * 0.32 + vec3(0.04, 0.045, 0.055));`);
       };
       m.material = mat;
     }
@@ -394,7 +396,7 @@ class Coat {
     }
     geo.setIndex(idx); geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     this.geo = geo;
-    const mat = new THREE.MeshPhysicalMaterial({ color: 0x15161a, roughness: 0.78, sheen: 1, sheenRoughness: 0.5, sheenColor: new THREE.Color(0.18, 0.2, 0.26), side: THREE.DoubleSide, envMapIntensity: 0.8 });
+    const mat = new THREE.MeshPhysicalMaterial({ color: 0x9da3ad, roughness: 0.7, sheen: 1, sheenRoughness: 0.5, sheenColor: new THREE.Color(0.4, 0.45, 0.55), side: THREE.DoubleSide, envMapIntensity: 1.0, emissive: 0x08090b });
     mat.onBeforeCompile = (sh) => {
       sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
         float hem = smoothstep(0.06, 0.0, vUv2c.y);
