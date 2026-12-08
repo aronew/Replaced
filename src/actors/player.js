@@ -29,7 +29,7 @@ export class Player extends Actor {
     // street operative: keep the base albedo, darken and desaturate it toward tactical blacks, add emissive circuitry accents
     for (const m of this.meshes) {
       const joints = /Joints/i.test(m.name);
-      const mat = new THREE.MeshPhysicalMaterial({ color: joints ? 0x121318 : 0x2a2d33, roughness: joints ? 0.32 : 0.7, metalness: joints ? 0.55 : 0.05, sheen: joints ? 0 : 0.8, sheenRoughness: 0.45, sheenColor: new THREE.Color(0.22, 0.26, 0.34), clearcoat: joints ? 0.6 : 0, envMapIntensity: 0.9 });
+      const mat = new THREE.MeshPhysicalMaterial({ color: joints ? 0x1a1c22 : 0xb9bec8, roughness: joints ? 0.32 : 0.7, metalness: joints ? 0.55 : 0.05, sheen: joints ? 0 : 0.8, sheenRoughness: 0.45, sheenColor: new THREE.Color(0.22, 0.26, 0.34), clearcoat: joints ? 0.6 : 0, envMapIntensity: 0.9 });
       mat.onBeforeCompile = (sh) => {
         sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObjP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjP = position;');
         sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vObjP;')
@@ -40,7 +40,7 @@ export class Player extends Actor {
           float seam = smoothstep(0.012, 0.0, abs(fract(op.y * 9.0) - 0.5) - 0.47) * step(0.9, op.y) * step(op.y, 1.45);
           float weave = sin(op.x * 900.0) * sin(op.y * 900.0) * 0.04;
           diffuseColor.rgb *= (1.0 - seam * 0.55) * (1.0 + weave);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.07,0.075,0.085), smoothstep(0.62, 0.5, op.y)); // dark trousers
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16,0.17,0.2), smoothstep(0.62, 0.5, op.y)); // darker trousers
           `}`)
           .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           float fres = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 4.0);

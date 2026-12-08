@@ -78,7 +78,7 @@ export function makeWet(mat, { reflection = null, wetness = 1, puddles = 0.5, un
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         vec4 nz = texture2D(tNoise, vWPos2.xz * vec2(0.075, 0.11));
         vec4 nz2 = texture2D(tNoise, vWPos2.xz * vec2(0.23, 0.31) + 0.3);
-        float puddle = smoothstep(0.55 - puddleAmt*0.25, 0.62 - puddleAmt*0.25, nz.r*0.8 + nz2.g*0.35) * wetness;
+        float puddle = smoothstep(0.52 - puddleAmt*0.25, 0.7 - puddleAmt*0.25, nz.r*0.8 + nz2.g*0.35 + (nz2.b - 0.5) * 0.08) * wetness;
         float damp = clamp(wetness * (0.65 + nz2.r*0.5), 0.0, 1.0);
         roughnessFactor = max(mix(roughnessFactor, roughnessFactor*0.55, damp), 0.42);
         roughnessFactor = mix(roughnessFactor, 0.03, puddle);
@@ -113,6 +113,9 @@ export function makeWet(mat, { reflection = null, wetness = 1, puddles = 0.5, un
             rc += textureLod(tReflect, ruv + vec2(0.0, fi*streak), lod).rgb * w; ws += w;
           }
           rc /= ws;
+          // keep the reflection to the bright sources: dim haze and walls drop away, lamps and signs stay hot
+          float rl = dot(rc, vec3(0.2126, 0.7152, 0.0722));
+          rc *= smoothstep(0.04, 0.6, rl) * (0.4 + 0.6 * puddle) + puddle * 0.25;
           float k = mix(0.1, 0.3, damp) * mix(0.3 * (1.0 - rough*0.5), 3.0, puddle);
           outgoingLight += rc * (fres*0.9 + 0.1) * k * reflStrength;
         }

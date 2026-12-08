@@ -40,7 +40,7 @@ export class Post {
       exposure: 0.86, vignette: 0.6, grain: 0.006, ca: 0.0018,
       saturation: 0.86, contrast: 1.12, lift: new THREE.Vector3(0.0, 0.004, 0.012),
       gain: new THREE.Vector3(1.04, 1.0, 0.96), blood: 0, flash: 0, radial: 0, radialCenter: new THREE.Vector2(0.5, 0.5),
-      letterbox: 0, desat: 0, hurt: 0,
+      letterbox: 0, desat: 0, hurt: 0, pixH: 300,
     };
 
     this.cocQuad = new FullScreenQuad(new THREE.ShaderMaterial({
@@ -114,7 +114,7 @@ export class Post {
     this.dirt = makeLensDirt();
     this.finalQuad = new FullScreenQuad(new THREE.ShaderMaterial({
       uniforms: {
-        tColor: { value: null }, tBloom: { value: null }, tStreak: { value: null }, streak: { value: 0.5 }, tDirt: { value: this.dirt }, time: { value: 0 }, rainAmt: { value: 1 },
+        tColor: { value: null }, tBloom: { value: null }, tStreak: { value: null }, streak: { value: 0.5 }, pixH: { value: 300 }, tDirt: { value: this.dirt }, time: { value: 0 }, rainAmt: { value: 1 },
         exposure: { value: 1 }, vignette: { value: 0.5 }, grain: { value: 0.05 }, ca: { value: 0.002 },
         saturation: { value: 1 }, contrast: { value: 1 }, lift: { value: new THREE.Vector3() }, gain: { value: new THREE.Vector3(1, 1, 1) },
         blood: { value: 0 }, flash: { value: 0 }, radial: { value: 0 }, radialCenter: { value: new THREE.Vector2(0.5, 0.5) },
@@ -128,15 +128,25 @@ export class Post {
           const mat3 ACESInputMat = mat3(vec3(0.59719,0.07600,0.02840), vec3(0.35458,0.90834,0.13383), vec3(0.04823,0.01566,0.83777));
           const mat3 ACESOutputMat = mat3(vec3(1.60475,-0.10208,-0.00327), vec3(-0.53108,1.10813,-0.07276), vec3(-0.07367,-0.00605,1.07602));
           color = ACESInputMat * (color / 0.6); color = RRTAndODTFit(color); color = ACESOutputMat * color; return clamp(color, 0.0, 1.0); }
-        uniform sampler2D tColor, tDirt, tBloodMask, tStreak; uniform float rainAmt, streak; uniform float time, exposure, vignette, grain, ca, saturation, contrast, blood, flash, radial, letterbox, desat, hurt, aspect;
+        uniform sampler2D tColor, tDirt, tBloodMask, tStreak; uniform float rainAmt, streak, pixH; uniform float time, exposure, vignette, grain, ca, saturation, contrast, blood, flash, radial, letterbox, desat, hurt, aspect;
         uniform vec3 lift, gain; uniform vec2 radialCenter; varying vec2 vUv;
         float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+        vec3 boxTap(vec2 uv){
+          // pixel-art downsample: average the cell's footprint instead of point-sampling it
+          if (pixH <= 0.0) return texture2D(tColor, uv).rgb;
+          vec2 h = 0.25 / vec2(pixH * aspect, pixH);
+          return (texture2D(tColor, uv + vec2(-h.x, -h.y)).rgb + texture2D(tColor, uv + vec2(h.x, -h.y)).rgb
+                + texture2D(tColor, uv + vec2(-h.x, h.y)).rgb + texture2D(tColor, uv + vec2(h.x, h.y)).rgb) * 0.25;
+        }
         vec3 sampleCA(vec2 uv){
           vec2 d = uv - 0.5; float k = ca * (1.0 + radial*6.0);
-          return vec3(texture2D(tColor, uv + d*k).r, texture2D(tColor, uv).g, texture2D(tColor, uv - d*k).b);
+          return vec3(boxTap(uv + d*k).r, boxTap(uv).g, boxTap(uv - d*k).b);
         }
+        float bayer2(vec2 a){ a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }
+        float bayer4(vec2 a){ return bayer2(0.5 * a) * 0.25 + bayer2(a); }
         void main(){
-          vec2 uv = vUv;
+          vec2 vres = vec2(pixH * aspect, pixH);
+          vec2 uv = pixH > 0.0 ? (floor(vUv * vres) + 0.5) / vres : vUv;
           vec3 col;
           if (radial > 0.001) {
             col = vec3(0.0); vec2 dir = (uv - radialCenter);
@@ -215,6 +225,8 @@ export class Post {
           // grain
           float n = (hash12(floor(uv * vec2(960.0, 540.0)) + fract(time*13.7)*500.0) + hash12(floor(uv * vec2(480.0, 270.0)) + fract(time*7.1)*300.0)) * 0.5 - 0.5;
           col += n * grain * (1.0 - smoothstep(0.0, 0.45, dot(col, vec3(0.3,0.59,0.11))));
+          // ordered dither at the virtual pixel grid, as a low-bit-depth pixel-art render would show
+          if (pixH > 0.0) { float bd = bayer4(floor(vUv * vres)) - 0.5; col = max(col * (1.0 + bd * 0.09) + bd * 0.004, 0.0); }
           // letterbox
           float lb = letterbox * 0.12;
           if (uv.y < lb || uv.y > 1.0 - lb) col = vec3(0.0);
@@ -266,7 +278,7 @@ export class Post {
 
     const fu = this.finalQuad.material.uniforms;
     fu.tColor.value = this.compRT.texture; fu.time.value = time; fu.tStreak.value = this.stA.texture;
-    for (const k of ['exposure', 'vignette', 'grain', 'ca', 'saturation', 'contrast', 'blood', 'flash', 'radial', 'letterbox', 'desat', 'hurt']) fu[k].value = p[k];
+    for (const k of ['exposure', 'vignette', 'grain', 'ca', 'saturation', 'contrast', 'blood', 'flash', 'radial', 'letterbox', 'desat', 'hurt', 'pixH']) fu[k].value = p[k];
     fu.lift.value.copy(p.lift); fu.gain.value.copy(p.gain); fu.radialCenter.value.copy(p.radialCenter);
     r.setRenderTarget(null);
     this.finalQuad.render(r);

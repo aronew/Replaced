@@ -40,7 +40,7 @@ export class Level {
       map: at.map, normalMap: at.normalMap, roughnessMap: at.arm, metalnessMap: at.arm, aoMap: at.arm, metalness: 0, roughness: 0.9, color: 0x48484e,
       normalScale: new THREE.Vector2(0.7, 0.7),
     }), { reflection: refl, wetness: 1, puddles: 0.6, uniforms: U, markings: true });
-    roadMat.metalness = 0.0;
+    roadMat.metalness = 0.0; roadMat.envMapIntensity = 0.12;
     const road = new THREE.Mesh(new THREE.PlaneGeometry(roadLen, 24), roadMat);
     road.rotation.x = -Math.PI / 2; road.position.set((LEVEL_MIN + LEVEL_MAX) / 2, 0, 5.9);
     road.receiveShadow = true; scene.add(road);
@@ -48,7 +48,7 @@ export class Level {
 
     const ct = tiled(conc, roadLen / 3, 5.5 / 3);
     const walkMat = makeWet(new THREE.MeshStandardMaterial({ map: ct.map, normalMap: ct.normalMap, roughnessMap: ct.arm, aoMap: ct.arm, color: 0x6c6a70, roughness: 1 }),
-      { reflection: refl, wetness: 0.9, puddles: 0.35, uniforms: U });
+      { reflection: refl, wetness: 0.9, puddles: 0.35, uniforms: U }); walkMat.envMapIntensity = 0.2;
     const walk = new THREE.Mesh(new THREE.BoxGeometry(roadLen, 0.18, 5.4), walkMat);
     walk.position.set((LEVEL_MIN + LEVEL_MAX) / 2, 0.09, -8.8); walk.receiveShadow = true; scene.add(walk); this.reflectSurfaces.push(walk);
     const curb = new THREE.Mesh(new THREE.BoxGeometry(roadLen, 0.2, 0.3), new THREE.MeshStandardMaterial({ color: 0x4a4a50, roughness: 0.4, map: ct.map }));
@@ -389,7 +389,7 @@ export class Level {
     const U = this.game.uniforms, scene = this.scene;
     const tile = (set, rx, ry) => { const o = {}; for (const k in set) if (set[k]) { o[k] = set[k].clone(); o[k].repeat.set(rx, ry); o[k].needsUpdate = true; } return o; };
     const segs = [[-34, 41], [91, 196]];
-    const Z0 = -4.3, Z1 = -11.6, YB = 6.4, YT = 8.0;
+    const Z0 = -4.3, Z1 = -11.6, YB = 6.1, YT = 7.7;
     const darkMetal = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.45, metalness: 0.8 });
     const sodium = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.55, 0.18).multiplyScalar(4) });
     const red = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.08, 0.04).multiplyScalar(10) });
@@ -414,11 +414,34 @@ export class Level {
       const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.06, 0.45, 0.06), darkMetal, Math.ceil(len / 1.5));
       for (let i = 0; i < posts.count; i++) { posts.setMatrixAt(i, new THREE.Matrix4().makeTranslation(a + 0.75 + i * 1.5, YT + 1.03, Z0 + 0.05)); }
       scene.add(posts);
-      // ticker housing on the fascia
-      const housing = new THREE.Mesh(new THREE.BoxGeometry(len - 6, 1.36, 0.32), darkMetal);
-      housing.position.set(cx, (YB + YT) / 2, Z0 + 0.2); scene.add(housing);
+      // ticker housing on the fascia: riveted panel cladding washed by its own trim lights
+      const at = this.armorTex();
+      const bmp = at.bump.clone(); bmp.wrapS = bmp.wrapT = THREE.RepeatWrapping; bmp.repeat.set(len / 7, 1); bmp.needsUpdate = true;
+      const rgh = at.rough.clone(); rgh.wrapS = rgh.wrapT = THREE.RepeatWrapping; rgh.repeat.set(len / 7, 1); rgh.needsUpdate = true;
+      const clad = new THREE.MeshStandardMaterial({ color: 0x3c424a, roughness: 0.7, metalness: 0.6, bumpMap: bmp, bumpScale: 3, roughnessMap: rgh, envMapIntensity: 1.2 });
+      clad.onBeforeCompile = (sh) => {
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPc;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPc = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPc;')
+          .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+            // grazing wash from the trim strips above and below the ticker, pooled under each downlight
+            float yb = abs(vWPc.y - ${(YB + 0.05).toFixed(2)}), yt = abs(vWPc.y - ${(YT - 0.05).toFixed(2)});
+            float pool = 0.55 + 0.45 * pow(abs(sin(vWPc.x * 0.448)), 6.0);
+            float wash = (exp(-yb * 2.6) + exp(-yt * 3.2) * 0.7) * pool;
+            totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.72, 0.45) * wash * 2.4 + diffuseColor.rgb * vec3(0.35, 0.45, 0.6) * 0.25;`);
+      };
+      const housing = new THREE.Mesh(new THREE.BoxGeometry(len, YT - YB + 0.5, 0.5), clad);
+      housing.position.set(cx, (YB + YT) / 2, Z0 + 0.05); scene.add(housing);
+      const bezel = new THREE.Mesh(new THREE.BoxGeometry(len - 6.2, 1.2, 0.3), darkMetal); bezel.position.set(cx, (YB + YT) / 2, Z0 + 0.32); scene.add(bezel);
+      for (const by of [YB - 0.05, YT + 0.12]) {
+        const band = new THREE.Mesh(new THREE.BoxGeometry(len, 0.22, 0.7), clad); band.position.set(cx, by, Z0 + 0.2); scene.add(band);
+      }
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(len, 0.03, 0.04), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.75, 0.5).multiplyScalar(1.1) }));
+      trim.position.set(cx, YB + 0.08, Z0 + 0.56); scene.add(trim);
+      const bolts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.5, 0.25), darkMetal, Math.ceil(len / 7));
+      for (let i = 0; i < bolts.count; i++) bolts.setMatrixAt(i, new THREE.Matrix4().makeTranslation(a + 1.6 + i * 7, (YB + YT) / 2, Z0 + 0.35));
+      scene.add(bolts);
       const tk = tickerMesh(text, len - 6.6, 1.0, U, { color: '#ffa640', intensity: 1.7, scroll: 0.9 });
-      tk.position.set(cx, (YB + YT) / 2, Z0 + 0.37); scene.add(tk);
+      tk.position.set(cx, (YB + YT) / 2, Z0 + 0.48); scene.add(tk);
       // underside girders & bays
       for (const gz of [-5.0, -8.0, -10.8]) {
         const gb = new THREE.Mesh(new THREE.BoxGeometry(len, 0.55, 0.4), concMat); gb.position.set(cx, YB - 0.27, gz); scene.add(gb);

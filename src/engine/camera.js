@@ -27,7 +27,7 @@ export class CameraRig {
     const tx = target.x + this.lookahead;
     const ty = Math.max(0, target.y) * 0.75;
     const gp = new THREE.Vector3(tx, ty + this.height, this.dist);
-    const gl = new THREE.Vector3(tx, ty + 2.5, 0);
+    const gl = new THREE.Vector3(tx, ty + 3.0, 0);
     this.pos.lerp(gp, Math.min(1, dt * 4));
     this.look.lerp(gl, Math.min(1, dt * 4.5));
     let p = this.pos.clone(), l = this.look.clone(), fov = this.baseFov;
