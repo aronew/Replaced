@@ -45,6 +45,8 @@ export class Audio {
   gore() { for (let i = 0; i < 3; i++) setTimeout(() => this.noise({ dur: 0.3 + Math.random() * 0.2, f0: 700 + Math.random() * 600, f1: 150, q: 4, gain: 0.35 }), i * 45); }
   stab() { this.noise({ dur: 0.4, f0: 1800, f1: 200, q: 3, gain: 0.6 }); this.tone({ dur: 0.3, f0: 90, f1: 35, gain: 0.8 }); }
   gun(power = 1, x) { this.noise({ dur: 0.5, f0: 3000, f1: 200, q: 0.5, type: 'lowpass', gain: 0.9 * power }); this.tone({ dur: 0.25, f0: 160, f1: 38, gain: 1.0 * power }); this.noise({ dur: 0.06, f0: 6000, f1: 4000, q: 0.5, type: 'highpass', gain: 0.5 * power }); }
+  pickup() { this.tone({ dur: 0.09, f0: 900, f1: 1400, type: 'triangle', gain: 0.12 }); setTimeout(() => this.tone({ dur: 0.12, f0: 1400, f1: 2100, type: 'triangle', gain: 0.1 }), 70); }
+  explode(power = 1) { this.noise({ dur: 1.2 * power + 0.3, f0: 1200, f1: 60, q: 0.6, type: 'lowpass', gain: 0.9 * power }); this.tone({ dur: 0.8, f0: 90, f1: 28, gain: 1.0 * power }); }
   click() { this.tone({ dur: 0.04, f0: 2200, f1: 1800, type: 'square', gain: 0.08 }); }
   shell() { this.tone({ dur: 0.08, f0: 4200 + Math.random() * 1500, f1: 3800, type: 'sine', gain: 0.05 }); }
   bulletHit(h) { this.noise({ dur: 0.15, f0: 1200, f1: 200, q: 1, gain: 0.6 }); if (h) this.gore(); }
@@ -58,6 +60,7 @@ export class Audio {
   grab() { this.tone({ dur: 0.08, f0: 300, f1: 200, type: 'triangle', gain: 0.2 }); this.noise({ dur: 0.1, f0: 2000, f1: 900, gain: 0.2 }); }
   grunt() { this.noise({ dur: 0.2, f0: 300, f1: 180, q: 6, gain: 0.15 }); }
   hurt() { this.tone({ dur: 0.3, f0: 220, f1: 60, type: 'sawtooth', gain: 0.15 }); this.punch(true); }
+  clear() { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => this.tone({ dur: 0.22, f0: f, f1: f, type: 'triangle', gain: 0.07 }), i * 90)); }
   alert() { this.tone({ dur: 0.12, f0: 880, f1: 880, type: 'square', gain: 0.06 }); setTimeout(() => this.tone({ dur: 0.18, f0: 1320, f1: 1320, type: 'square', gain: 0.06 }), 120); }
   telegraph() { this.tone({ dur: 0.35, f0: 1800, f1: 2600, type: 'sine', gain: 0.08 }); }
   stagger() { this.tone({ dur: 0.6, f0: 300, f1: 120, type: 'sawtooth', gain: 0.12 }); }

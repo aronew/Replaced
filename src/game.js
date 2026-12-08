@@ -18,6 +18,10 @@ import { HUD } from './ui/hud.js';
 import { Bot } from './bot.js';
 import { installHeightFog } from './engine/heightFog.js';
 import { ContactShadows } from './fx/contact.js';
+import { Drone } from './actors/drone.js';
+import { Pickups } from './world/pickups.js';
+import { Encounters } from './world/encounters.js';
+import { Style } from './ui/stylemeter.js';
 
 installHeightFog();
 
@@ -91,8 +95,11 @@ export class Game {
     this.gore = new Gore(this);
     this.combat = new Combat(this);
     this.finishers = new Finishers(this);
+    this.pickups = new Pickups(this);
     this.props = { dropWeapon: (obj, vel) => this.dropWeapon(obj, vel) };
     this.hud = new HUD(this);
+    this.style = new Style(this);
+    this.encounters = new Encounters(this);
     this.reset();
     // warm up shader compilation
     this.renderer.compile(this.scene, this.camera3);
@@ -111,14 +118,23 @@ export class Game {
     this.fill = new THREE.PointLight(0xff9a6a, 6, 7, 1.6); this.scene.add(this.fill);
   }
 
-  reset() {
+  /** fresh run, or (fromCheckpoint) respawn at the last cleared sector with its progress kept */
+  reset(fromCheckpoint = false) {
     for (const e of this.enemies) { e.dispose(); this.scene.remove(e.weapon, e.laser); }
     this.enemies = [];
     if (this.player) { this.player.dispose(); this.scene.remove(this.player.sword, this.player.pistol, this.player.scarf.mesh); }
+    const cp = fromCheckpoint ? this.checkpoint : null;
+    if (!cp) { this.checkpoint = null; this.score = 0; this.deaths = 0; this.runT = 0; this.maxChain = 0; }
     this.player = new Player(this);
-    this.player.x = this.opts.startX ?? 2; this.player.y = 0;
-    for (const s of this.level.spawns) this.enemies.push(new Enemy(this, s));
+    this.player.x = cp ? cp.x : this.opts.startX ?? 2; this.player.y = cp ? cp.y : 0;
+    if (cp) { this.score = cp.score; this.player.kills = cp.kills; this.player.ammo = Math.max(cp.ammo, 12); }
+    this.encounters.reset();
+    this.encounters.cleared = cp ? new Set(cp.cleared) : new Set();
+    this.encounters.populate();
+    this.style.reset();
+    this.pickups.clear();
     this.hud.dead(false); this.hud.el.classList.remove('iswin');
+    this.hud.objective(cp ? 'CHECKPOINT RESTORED  //  PUSH FORWARD  →' : 'SECTOR 9  //  REACH THE EXTRACTION GATE  →');
     this.won = false; this.deadT = 0;
     this.post.params.blood = 0; this.post.params.hurt = 0;
   }
@@ -131,15 +147,41 @@ export class Game {
 
   hitstop(t) { this.hitstopT = Math.max(this.hitstopT, t); }
   slowmo(scale, dur) { this.slowScale = scale; this.slowT = dur; this.slowDur = dur; }
-  registerHit() { const p = this.player; p.comboCount++; p.comboTimer = 2.2; }
+  registerHit(amount = 3) { const p = this.player; p.comboCount++; p.comboTimer = 2.2; this.style.add(amount); }
 
   onEnemyKilled(e, hit) {
     const p = this.player; p.kills++;
     this.audio.kill();
+    // drops: soldiers carry ammo, blades sometimes carry stims, finishers always pay out
+    const at = e.center.clone(); at.y = Math.max(at.y, e.y + 0.8);
+    const r = Math.random();
+    if (e.type === 'rifle') this.pickups.spawn('ammo', at);
+    else if (e.type === 'heavy') { this.pickups.spawn('ammo', at); this.pickups.spawn('ammo', at); this.pickups.spawn('med', at); }
+    else if (e.type === 'drone') this.pickups.spawn('ammo', at);
+    else if (r < 0.45) this.pickups.spawn('ammo', at);
+    if (hit.kind === 'finisher' || (e.type === 'blade' && r > 0.7)) this.pickups.spawn('med', at);
     if (hit.kind !== 'finisher' && Math.random() < 0.6) this.slowmo(0.35, 0.3);
-    if (this.enemies.every((x) => x.dead) && !this.won) { this.won = true; setTimeout(() => this.hud.win(`${p.kills} NEUTRALISED  ·  MAX CHAIN ${this.maxChain || p.comboCount}`), 2500); }
+    // style + score: what killed it, and how
+    let kind = hit.kind === 'blunt' ? 'fists' : hit.kind === 'headshot' ? 'headshot' : hit.kind === 'shot' ? 'gun' : hit.kind === 'finisher' ? 'finisher' : hit.kind === 'deflect' ? 'deflect' : 'blade';
+    if (kind === 'blade' && p.state === 'slide') kind = 'slide';
+    else if (!p.onGround && kind !== 'finisher') kind = 'air:' + kind;
+    const base = { finisher: 300, headshot: 180, deflect: 220, slide: 160, fists: 140, gun: 90, blade: 120 }[kind.replace('air:', '')] + (kind.startsWith('air:') ? 80 : 0) + (e.heavy ? 200 : 0) + (e.type === 'drone' ? 30 : 0);
+    this.style.add(kind === 'finisher' ? 32 : kind === 'gun' ? 9 : 16, kind);
+    const pts = Math.round(base * this.style.mult());
+    this.score += pts;
+    this.hud.scorePop(pts, kind);
   }
-  onPlayerDeath() { this.slowmo(0.2, 1.5); setTimeout(() => this.hud.dead(true), 1600); }
+  onPlayerDeath() { this.deaths++; this.style.reset(); this.slowmo(0.2, 1.5); setTimeout(() => this.hud.dead(true, !!this.checkpoint), 1600); }
+  win() {
+    this.won = true;
+    const p = this.player;
+    const t = this.runT, mm = Math.floor(t / 60), ss = Math.floor(t % 60).toString().padStart(2, '0');
+    const timeBonus = Math.max(0, Math.round((420 - t) * 10)), deathPen = this.deaths * 500;
+    const total = Math.max(0, this.score + timeBonus - deathPen);
+    const grade = total > 24000 ? 'S' : total > 17000 ? 'A' : total > 11000 ? 'B' : total > 6000 ? 'C' : 'D';
+    this.audio.clear?.();
+    setTimeout(() => this.hud.win({ score: this.score, timeBonus, deathPen, total, time: `${mm}:${ss}`, kills: p.kills, chain: this.maxChain || 0, deaths: this.deaths, grade }), 1200);
+  }
 
   resize() {
     const r = this.renderer; r.setSize(innerWidth, innerHeight);
@@ -152,7 +194,7 @@ export class Game {
     this.hud.showTitle(!this.opts.skipTitle);
     const begin = () => { this.started = true; this.hud.showTitle(false); this.audio.start(); removeEventListener('keydown', begin); removeEventListener('mousedown', begin); };
     if (this.opts.skipTitle) this.started = true; else { addEventListener('keydown', begin); addEventListener('mousedown', begin); }
-    addEventListener('keydown', (e) => { if (e.code === 'KeyR' && (this.player.dead || this.won)) this.reset(); if (e.code === 'KeyM' && this.audio.master) this.audio.master.gain.value = this.audio.master.gain.value > 0 ? 0 : 0.8; });
+    addEventListener('keydown', (e) => { if (e.code === 'KeyR' && (this.player.dead || this.won)) this.reset(this.player.dead && !this.won); if (e.code === 'KeyT' && (this.player.dead || this.won)) this.reset(false); if (e.code === 'KeyM' && this.audio.master) this.audio.master.gain.value = this.audio.master.gain.value > 0 ? 0 : 0.8; });
     if (this.opts.autoplay) this.bot = new Bot(this);
     let last = performance.now();
     const loop = (now) => {
@@ -181,12 +223,16 @@ export class Game {
       p.update(dt, this.input);
       for (const e of this.enemies) e.update(dt);
       this.combat.update(dt);
+      this.encounters.update(dt);
+      this.style.update(dt);
+      if (!p.dead && !this.won) this.runT += realDt;
     } else { p.updateLoco(dt, 0); p.animate(dt); p.attach(dt); p.scarf.update(dt); for (const e of this.enemies) e.update(0.0001); }
     this.gore.update(dt);
     this.fx.update(dt);
     this.contact.update();
     this.level.update(dt, this.time);
     this.updateProps(dt);
+    this.pickups.update(dt);
     // camera
     this.cameraRig.update(realDt * (scale < 0.1 ? 0.25 : 1), p);
     this.rain.update(this.camera3);

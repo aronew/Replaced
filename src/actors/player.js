@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { Actor } from './actor.js';
-import { P, SWORD, MELEE, SHOOT, LAND, ROLL, MANTLE, HURT } from '../anim/poses.js';
+import { P, SWORD, MELEE, SHOOT, LAND, ROLL, MANTLE, HURT, LOW_SLASH, PLUNGE } from '../anim/poses.js';
 import { makeKatana, makePistol } from './weapons.js';
 
-const RUN = 7.2, ACC = 60, AIR_ACC = 30, JUMP = 10.2;
+const RUN = 7.2, ACC = 60, AIR_ACC = 30, JUMP = 10.2, CROUCH_RUN = 2.6;
+export const MAX_AMMO = 24;
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0), FWD = new THREE.Vector3(0, 0, 1);
 
@@ -63,7 +64,7 @@ export class Player extends Actor {
     strip.scale.setScalar(s); strip.position.set(0, 0.0, -0.13 * s); b.spine1.add(strip);
   }
 
-  get hurtbox() { const h = this.state === 'slide' ? 0.9 : this.h; return { x0: this.x - 0.3, x1: this.x + 0.3, y0: this.y, y1: this.y + h }; }
+  get hurtbox() { const h = this.state === 'slide' ? 0.9 : this.crouch ? 1.05 : this.h; return { x0: this.x - 0.3, x1: this.x + 0.3, y0: this.y, y1: this.y + h }; }
 
   update(dt, input) {
     const g = this.game;
@@ -102,9 +103,12 @@ export class Player extends Actor {
       if (this.onGround && Math.random() < 0.5) g.fx.sparks(new THREE.Vector3(this.x - this.facing * 0.1, this.y + 0.05, 0.1), new THREE.Vector3(-this.facing, 0.5, 0), 1, [0.25, 0.35, 0.5], 0.4, false);
       // slide-kick trips enemies
       for (const e of g.enemies) if (!e.dead && !e.tripped && Math.abs(e.x - (this.x + this.facing * 0.6)) < 0.7 && Math.abs(e.y - this.y) < 1) { e.trip(this); }
+      // slide attacks: fire forward, or cut low without breaking the slide
+      if (input.pressed('shoot') && this.shootCD <= 0) { this.fire(true); this.slideExt = Math.min(0.35, (this.slideExt || 0) + 0.12); }
+      if (input.pressed('sword') && !(this.action && this.action.clip === LOW_SLASH && this.action.t < 0.25)) { this.lowSlash(); this.slideExt = Math.min(0.35, (this.slideExt || 0) + 0.2); this.vx = this.facing * Math.max(Math.abs(this.vx), 7); }
       const blocked = this.blockedAbove();
       if (blocked && Math.abs(this.vx) < 3.5) this.vx = this.facing * 3.5; // crawl out from under low cover
-      if ((this.stateT > 0.6 && !blocked) || (Math.abs(this.vx) < 1.2 && !blocked)) { this.state = 'move'; this.h = 1.8; }
+      if ((this.stateT > 0.6 + (this.slideExt || 0) && !blocked) || (Math.abs(this.vx) < 1.2 && !blocked)) { this.state = 'move'; this.h = 1.8; }
       if (input.pressed('jump') && !blocked) { this.state = 'move'; this.h = 1.8; this.vy = JUMP * 0.95; this.vx = this.facing * RUN * 1.25; g.audio.jump(); }
     } else if (this.state === 'roll') {
       this.vx = this.facing * 9.5 * (1 - this.stateT / 0.5);
@@ -113,7 +117,10 @@ export class Player extends Actor {
       this.noGravity = false;
       // facing
       if (!busy && Math.abs(mx) > 0.2) this.facing = Math.sign(mx);
-      const target = busy ? 0 : mx * RUN;
+      // duck: hold down while (nearly) still on the ground; stays down under low cover
+      const wantCrouch = this.onGround && input.held('down') && Math.abs(this.vx) < 3.2;
+      this.crouch = wantCrouch || (this.crouch && this.onGround && this.blockedAbove());
+      const target = busy ? 0 : mx * (this.crouch ? CROUCH_RUN : RUN);
       const a = this.onGround ? ACC : AIR_ACC;
       this.vx += THREE.MathUtils.clamp(target - this.vx, -a * dt, a * dt);
       if (busy && this.onGround) this.vx *= Math.exp(-dt * 10);
@@ -129,6 +136,7 @@ export class Player extends Actor {
       if (!input.held('jump') && this.vy > 0) this.vy -= 30 * dt; // variable height
       // slide
       if (input.pressed('slide') && this.onGround && (Math.abs(this.vx) > 3 || Math.abs(mx) > 0.5) && !busy) {
+        this.crouch = false; this.slideExt = 0;
         this.state = 'slide'; this.stateT = 0; this.h = 0.9; if (Math.abs(mx) > 0.5) this.facing = Math.sign(mx); this.vx = this.facing * Math.max(Math.abs(this.vx) * 1.35, 10); this.action = null; g.audio.slide();
       }
       if (input.pressed('roll') && this.onGround && !busy) {
@@ -139,21 +147,35 @@ export class Player extends Actor {
       if (!this.onGround && this.vy < 2 && !busy && this.ledgeCD <= 0) this.tryLedge();
       // pose layers
       if (!this.onGround) {
-        if (this.flipT !== undefined && this.flipT < 0.45) {
+        if (this.flipT !== undefined && this.flipT < 0.52) {
           this.flipT += dt;
-          const ft = Math.min(1, this.flipT / 0.42);
-          this.layer({ ...P.jumpUp, hips: { rot: [ft * 360, 0, 0] }, spine: [35, 0, 0] }, 1);
+          const ft = Math.min(1, this.flipT / 0.5);
+          // ease in-out rotation: slow take-off, fast tucked middle, open out to spot the landing
+          const e = ft < 0.5 ? 4 * ft * ft * ft : 1 - Math.pow(-2 * ft + 2, 3) / 2;
+          const tuck = Math.sin(Math.min(1, ft * 1.15) * Math.PI);
+          const pose = {};
+          for (const k in P.tuck) pose[k] = P.tuck[k].map((v, i) => v * tuck + (P.jumpUp[k] ? P.jumpUp[k][i] : P.fall[k] ? P.fall[k][i] : v) * (1 - tuck));
+          pose.hips = { rot: [e * 360, 0, 0], y: 0.35 * tuck };
+          this.layer(pose, 1);
         } else this.layer(this.vy > 0 ? P.jumpUp : P.fall, 0.95);
       } else {
         this.flipT = undefined;
-        this.layer(this.speedBlend > 0.3 ? P.runGuard : P.guard, this.speedBlend > 0.3 ? 0.65 : 1);
+        if (this.crouch) {
+          const bob = Math.abs(this.vx) > 0.5 ? Math.abs(Math.sin(this.stateT * 11)) * 0.06 : 0;
+          this.crouchW = Math.min(1, (this.crouchW || 0) + 0.2);
+          this.layer({ ...P.crouch, hips: { ...P.crouch.hips, y: P.crouch.hips.y + bob } }, this.crouchW);
+        } else {
+          this.crouchW = 0;
+          this.layer(this.speedBlend > 0.3 ? P.runGuard : P.guard, this.speedBlend > 0.3 ? 0.65 : 1);
+        }
       }
       // landing
       if (this.onGround && !this.wasGround && this.lastVy < -12 && !this.action) { this.play(LAND); g.camera.shake(0.15); g.audio.land(); this.landFx(); }
       // attacks
       this.handleAttacks(input);
     }
-    if (this.state !== 'slide' && this.state !== 'roll') this.h = 1.8;
+    if (this.state !== 'slide' && this.state !== 'roll') this.h = this.crouch ? 1.1 : 1.8;
+    if (this.state !== 'move') this.crouch = false;
 
     this.lastVy = this.vy;
     this.physics(dt);
@@ -206,7 +228,11 @@ export class Player extends Actor {
     if (a && a.kind === q) this.combo = (this.combo + 1) % list.length; else this.combo = 0;
     if (this.comboT <= 0 && (!a || a.kind !== q)) this.combo = 0;
     let clip = list[this.combo];
-    if (q === 'sword' && !this.onGround) { clip = SWORD[2]; this.vy = Math.min(this.vy, -4); this.plunge = true; }
+    if (q === 'sword' && this.crouch) { this.lowSlash(); return; }
+    // airborne: slash a drone in reach (with a little hang time to juggle it), otherwise plunge
+    const airT = !this.onGround && this.game.enemies.find((e) => e.mech && !e.dead && Math.abs(e.x - this.x) < 3.2 && e.y + e.h > this.y + 0.3 && e.y < this.y + 3.2);
+    if (q === 'sword' && airT) { clip = SWORD[this.combo % 2]; this.vy = Math.max(this.vy, 2.5); this.facing = Math.sign(airT.x - this.x) || this.facing; }
+    else if (q === 'sword' && !this.onGround) { clip = PLUNGE; this.vy = Math.min(this.vy, -4); this.plunge = true; }
     // auto-face nearest enemy in front/behind
     const tgt = this.nearestEnemy(3.5);
     if (tgt && !this.game.input.axisX) this.facing = Math.sign(tgt.x - this.x) || this.facing;
@@ -221,6 +247,16 @@ export class Player extends Actor {
     }
   }
 
+  lowSlash() {
+    const g = this.game;
+    const tgt = this.nearestEnemy(3.5);
+    if (tgt && this.state !== 'slide' && !g.input.axisX) this.facing = Math.sign(tgt.x - this.x) || this.facing;
+    this.play(LOW_SLASH, { kind: 'sword', lock: this.state !== 'slide' });
+    g.audio.swing(1);
+    if (this.trail) this.trail.active = false;
+    this.trail = g.fx.trail(() => (this.action && this.action.clip === LOW_SLASH ? this.bladePoints() : null), this.sword.userData.glow);
+  }
+
   nearestEnemy(range) {
     let best = null, bd = range;
     for (const e of this.game.enemies) { if (e.dead) continue; const d = Math.abs(e.x - this.x) + Math.abs(e.y - this.y) * 2; if (d < bd) { bd = d; best = e; } }
@@ -231,11 +267,12 @@ export class Player extends Actor {
     if (ev.type === 'hit') this.game.combat.playerHit(this, ev);
   }
 
-  fire() {
+  fire(keepFacing = false) {
     const g = this.game;
-    if (this.ammo <= 0) { g.audio.click(); this.shootCD = 0.3; return; }
+    if (this.ammo <= 0) { g.audio.click(); this.shootCD = 0.3; g.hud.popup('NO AMMO', '#ff6a50'); return; }
     this.ammo--; this.shootCD = 0.16; this.gunT = 0.9;
-    const tgt = this.nearestEnemy(22);
+    let tgt = this.nearestEnemy(22);
+    if (tgt && keepFacing && Math.sign(tgt.x - this.x) !== this.facing) tgt = null;
     if (tgt) this.facing = Math.sign(tgt.x - this.x) || this.facing;
     this.play(SHOOT, { kind: 'shoot', lock: false });
     // compute muzzle after pose: approximate from shoulder height
@@ -304,6 +341,7 @@ export class Player extends Actor {
     const g = this.game;
     if (this.dead || this.iframes > 0 || this.state === 'finisher') return false;
     this.hp -= amount; this.hitFlash = 1; this.iframes = 0.35;
+    g.style?.hurt();
     g.camera.shake(0.3); g.post.params.hurt = Math.min(1, g.post.params.hurt + 0.5);
     g.audio.hurt();
     const dir = new THREE.Vector3(Math.sign(this.x - from.x) || 1, 0.4, 0);

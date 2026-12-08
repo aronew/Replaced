@@ -18,6 +18,14 @@ export class Bot {
       } else if (ad < 14 && ahead.type !== 'blade' && p.ammo > 4 && Math.random() < 0.02) I.virtual.add('shoot');
       if (ad > 3 && ad < 5 && p.onGround && Math.random() < 0.02) I.virtual.add('slide');
     }
+    // drones: shoot them down when one is close overhead
+    const drone = g.enemies.find((e) => e.mech && !e.dead && Math.abs(e.x - p.x) < 11);
+    if (drone && p.ammo > 0 && Math.random() < 0.06) I.virtual.add('shoot');
+    if (drone && !ahead) { const d = drone.x - p.x; ax = Math.abs(d) > 2 ? Math.sign(d) : 0; }
+    if (drone && Math.abs(drone.x - p.x) < 3.5 && drone.y - p.y < 3.2) {
+      if (p.onGround && Math.random() < 0.1) this.jumpHold = 0.35;
+      else if (!p.onGround && p.vy < 2) I.virtual.add('sword');
+    }
     // traversal
     const front = g.level.solids.find((s) => !s.oneWay && s.x0 > p.x && s.x0 - p.x < 1.4 && s.y1 > p.y + 0.3 && s.y0 <= p.y + 0.2);
     const gate = g.level.solids.find((s) => !s.oneWay && s.x0 > p.x && s.x0 - p.x < 2.6 && s.y0 > p.y + 0.8 && s.y0 < p.y + 1.7);
