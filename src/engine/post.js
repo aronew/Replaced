@@ -21,7 +21,7 @@ export class Post {
 
     this.params = {
       focus: 14, focusRange: 5, maxBlur: 1.0, nearBlur: 1.0,
-      exposure: 0.86, vignette: 0.6, grain: 0.012, ca: 0.0018,
+      exposure: 0.86, vignette: 0.6, grain: 0.006, ca: 0.0018,
       saturation: 0.86, contrast: 1.12, lift: new THREE.Vector3(0.0, 0.004, 0.012),
       gain: new THREE.Vector3(1.04, 1.0, 0.96), blood: 0, flash: 0, radial: 0, radialCenter: new THREE.Vector2(0.5, 0.5),
       letterbox: 0, desat: 0, hurt: 0,
@@ -196,7 +196,7 @@ export class Post {
             }
           }
           // grain
-          float n = hash12(floor(uv * vec2(1280.0, 720.0)) + fract(time*13.7)*500.0) - 0.5;
+          float n = (hash12(floor(uv * vec2(960.0, 540.0)) + fract(time*13.7)*500.0) + hash12(floor(uv * vec2(480.0, 270.0)) + fract(time*7.1)*300.0)) * 0.5 - 0.5;
           col += n * grain * (1.0 - smoothstep(0.0, 0.45, dot(col, vec3(0.3,0.59,0.11))));
           // letterbox
           float lb = letterbox * 0.12;

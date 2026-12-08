@@ -187,7 +187,7 @@ export class Game {
     // post params
     const pp = this.post.params;
     pp.focus = THREE.MathUtils.lerp(pp.focus, this.cameraRig.focusDist, Math.min(1, realDt * 6));
-    pp.focusRange = this.finishers.active ? 1.7 : 5.0;
+    pp.focusRange = this.finishers.active ? 1.7 : 3.4;
     pp.maxBlur = this.finishers.active ? 0.8 : 0.32;
     pp.radial *= Math.exp(-realDt * 5); pp.flash *= Math.exp(-realDt * 10);
     pp.hurt = Math.max(p.hp < p.maxHp * 0.3 ? 0.35 + Math.sin(this.time * 5) * 0.1 : 0, pp.hurt - realDt * 1.2);

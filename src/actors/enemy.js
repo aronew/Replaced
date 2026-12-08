@@ -55,6 +55,12 @@ export class Enemy extends Actor {
         mat.emissive = new THREE.Color(1, 0.08, 0.04); mat.emissiveIntensity = 3.5; mat.color = new THREE.Color(0.1, 0, 0); mat.roughness = 0.1; mat.metalness = 0.5;
       } else {
         mat.color = new THREE.Color(this.heavy ? 0x6a6050 : 0x7a8088); mat.roughness = 0.55; mat.metalness = 0.35; mat.envMapIntensity = 1.2;
+        // fresnel kicker so silhouettes separate from the dark street (warm, picks up sodium and neon)
+        mat.onBeforeCompile = (sh) => {
+          sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+            float rimF = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
+            totalEmissiveRadiance += vec3(1.0, 0.5, 0.32) * rimF * 0.22;`);
+        };
       }
       m.material = mat;
     }

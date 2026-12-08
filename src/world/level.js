@@ -274,7 +274,7 @@ export class Level {
     const U = this.game.uniforms, scene = this.scene;
     const tile = (set, rx, ry) => { const o = {}; for (const k in set) if (set[k]) { o[k] = set[k].clone(); o[k].repeat.set(rx, ry); o[k].needsUpdate = true; } return o; };
     const segs = [[-34, 41], [91, 196]];
-    const Z0 = -2.9, Z1 = -10.6, YB = 6.2, YT = 7.8;
+    const Z0 = -4.3, Z1 = -11.6, YB = 6.4, YT = 8.0;
     const darkMetal = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.45, metalness: 0.8 });
     const sodium = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.55, 0.18).multiplyScalar(4) });
     const red = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.08, 0.04).multiplyScalar(10) });
@@ -302,10 +302,10 @@ export class Level {
       // ticker housing on the fascia
       const housing = new THREE.Mesh(new THREE.BoxGeometry(len - 6, 1.36, 0.32), darkMetal);
       housing.position.set(cx, (YB + YT) / 2, Z0 + 0.2); scene.add(housing);
-      const tk = tickerMesh(text, len - 6.6, 1.0, U, { color: '#ffa640', intensity: 2.6, scroll: 0.9 });
+      const tk = tickerMesh(text, len - 6.6, 1.0, U, { color: '#ffa640', intensity: 1.7, scroll: 0.9 });
       tk.position.set(cx, (YB + YT) / 2, Z0 + 0.37); scene.add(tk);
       // underside girders & bays
-      for (const gz of [-3.6, -6.7, -9.8]) {
+      for (const gz of [-5.0, -8.0, -10.8]) {
         const gb = new THREE.Mesh(new THREE.BoxGeometry(len, 0.55, 0.4), concMat); gb.position.set(cx, YB - 0.27, gz); scene.add(gb);
       }
       const ribs = new THREE.InstancedMesh(new THREE.BoxGeometry(0.25, 0.4, Z0 - Z1), concMat, Math.ceil(len / 3));
@@ -313,10 +313,10 @@ export class Level {
       scene.add(ribs);
       // sodium strip lights under the deck; a few real lights
       const strips = new THREE.InstancedMesh(new THREE.BoxGeometry(1.0, 0.04, 0.08), sodium, Math.ceil(len / 7));
-      for (let i = 0; i < strips.count; i++) strips.setMatrixAt(i, new THREE.Matrix4().makeTranslation(a + 3.5 + i * 7, YB - 0.58, -4.6));
+      for (let i = 0; i < strips.count; i++) strips.setMatrixAt(i, new THREE.Matrix4().makeTranslation(a + 3.5 + i * 7, YB - 0.58, -6.0));
       scene.add(strips);
       for (let x = a + 10; x < b - 4; x += 21) {
-        const sl = new THREE.SpotLight(0xff9a48, 60, 13, 1.0, 0.7, 1.6); sl.position.set(x, YB - 0.7, -4.6);
+        const sl = new THREE.SpotLight(0xff9a48, 60, 13, 1.0, 0.7, 1.6); sl.position.set(x, YB - 0.7, -6.0);
         sl.target.position.set(x, 0, -3.2); scene.add(sl, sl.target);
       }
       // pillars
@@ -543,39 +543,53 @@ export class Level {
     const at = this.armorTex();
     const body = new THREE.MeshStandardMaterial({ map: at.map, roughnessMap: at.rough, bumpMap: at.bump, bumpScale: 2.5, color: 0x8a949c, roughness: 1, metalness: 0.7, envMapIntensity: 1.3 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x0c0d0e, roughness: 0.8 });
-    const hull = new THREE.Mesh(new RoundedBoxGeometry(7.2, 1.9, 2.6, 4, 0.25), body); hull.position.y = 1.55; g.add(hull);
-    const cab = new THREE.Mesh(new RoundedBoxGeometry(2.4, 1.3, 2.4, 4, 0.3), body); cab.position.set(2.2, 2.9, 0); g.add(cab);
-    const win = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.5, 2.0), new THREE.MeshStandardMaterial({ color: 0x050608, roughness: 0.05, metalness: 1 })); win.position.set(3.42, 3.0, 0); g.add(win);
+    // armoured hull: extruded side profile with a sloped glacis, raked windscreen and bevelled edges
+    const prof = new THREE.Shape();
+    [[-3.6, 0.72], [-3.7, 1.0], [-3.65, 2.45], [-3.3, 2.62], [1.0, 2.62], [1.35, 3.45], [2.45, 3.45], [3.05, 2.35], [3.45, 2.1], [3.8, 1.35], [3.7, 0.95], [3.3, 0.72]]
+      .forEach(([x, y], i) => (i ? prof.lineTo(x, y) : prof.moveTo(x, y)));
+    const hg = new THREE.ExtrudeGeometry(prof, { depth: 2.4, bevelEnabled: true, bevelThickness: 0.1, bevelSize: 0.09, bevelSegments: 3, steps: 1 });
+    hg.translate(0, 0, -1.2);
+    { const P = hg.attributes.position, UV = hg.attributes.uv; for (let i = 0; i < P.count; i++) UV.setXY(i, (P.getX(i) + 3.8) / 7.6 + P.getZ(i) * 0.05, (P.getY(i) - 0.6) / 2.9 + P.getZ(i) * 0.12); }
+    hg.computeVertexNormals();
+    const hull = new THREE.Mesh(hg, body); g.add(hull);
+    const cab = hull;
+    // fender skirts over the wheels
+    for (const fx of [-1.5, 2.4]) for (const fz of [-1.3, 1.3]) {
+      const fs = new THREE.Mesh(new RoundedBoxGeometry(fx < 0 ? 3.0 : 1.6, 0.16, 0.36, 2, 0.05), body); fs.position.set(fx, 1.32, fz); g.add(fs);
+    }
+    const glassM = new THREE.MeshStandardMaterial({ color: 0x050608, roughness: 0.04, metalness: 1, envMapIntensity: 2 });
+    const win = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.05, 2.3), glassM); win.position.set(2.78, 2.92, 0); win.rotation.z = -1.06; g.add(win);
+    for (const wz of [-1.27, 1.27]) { const sw = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.45, 0.03), glassM); sw.position.set(1.9, 3.0, wz); g.add(sw); }
     for (const wx of [-2.4, -0.6, 2.4]) for (const wz of [-1.2, 1.2]) {
       const w = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.5, 24), dark); w.rotation.x = Math.PI / 2; w.position.set(wx, 0.62, wz); g.add(w);
       const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.52, 12), body); hub.rotation.x = Math.PI / 2; hub.position.copy(w.position); g.add(hub);
     }
     // armor ribs
-    for (let i = 0; i < 6; i++) { const r = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.6, 2.7), body); r.position.set(-3 + i * 1.0, 1.6, 0); g.add(r); }
+    for (let i = 0; i < 4; i++) { const r = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.2, 2.66), body); r.position.set(-3.1 + i * 1.1, 1.75, 0); g.add(r); }
     // headlights + light bar
     const hl = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.95, 0.85).multiplyScalar(4) });
-    for (const hz of [-0.9, 0.9]) { const h = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.18, 0.4), hl); h.position.set(3.62, 1.7, hz); g.add(h); }
+    for (const hz of [-0.9, 0.9]) { const h = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.42), hl); h.position.set(3.86, 1.45, hz); h.rotation.z = -0.5; g.add(h); }
     const red = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.05, 0.05).multiplyScalar(10) });
     const blue = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.1, 0.3, 1).multiplyScalar(10) });
-    const lr = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.14, 0.7), red); lr.position.set(2.2, 3.62, -0.5); g.add(lr);
-    const lb = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.14, 0.7), blue); lb.position.set(2.2, 3.62, 0.5); g.add(lb);
+    const lr = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.14, 0.7), red); lr.position.set(1.9, 3.62, -0.5); g.add(lr);
+    const lb = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.14, 0.7), blue); lb.position.set(1.9, 3.62, 0.5); g.add(lb);
     const pl = new THREE.PointLight(0xff1020, 0, 14, 1.6); pl.position.set(2.2, 3.9, 0.5); g.add(pl);
-    const hlL = new THREE.SpotLight(0xfff0d8, 120, 30, 0.45, 0.5, 1.5); hlL.position.set(3.7, 1.7, 0); hlL.target.position.set(12, 0, 1); g.add(hlL, hlL.target);
+    const hlL = new THREE.SpotLight(0xfff0d8, 120, 30, 0.45, 0.5, 1.5); hlL.position.set(3.9, 1.45, 0); hlL.target.position.set(12, 0, 1); g.add(hlL, hlL.target);
     // bumper with hazard chevrons, vision slits, roof rails, mirrors, grille
     const bump = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.42, 2.7), new THREE.MeshStandardMaterial({ map: this.hazardTex(), roughness: 0.55, metalness: 0.3 }));
     bump.position.set(3.72, 0.95, 0); g.add(bump);
     const grille = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.6, 1.3), new THREE.MeshStandardMaterial({ color: 0x050506, roughness: 0.4, metalness: 0.9, map: this.grateTex || (this.grateTex = makeGrateTexture()) }));
-    grille.position.set(3.62, 1.75, 0); g.add(grille);
+    grille.position.set(3.72, 1.4, 0); grille.rotation.z = -0.25; g.add(grille);
     const slitMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.35, 0.7, 0.8).multiplyScalar(0.9) });
-    for (const sx of [-2.6, -1.2, 0.2]) { const sl = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.08, 2.64), slitMat); sl.position.set(sx, 2.15, 0); g.add(sl); }
-    for (const rz of [-1.05, 1.05]) { const rr = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.06, 0.06), dark); rr.position.set(-0.9, 2.68, rz); g.add(rr);
-      for (let i = 0; i < 5; i++) { const pp = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.2, 0.05), dark); pp.position.set(-3.4 + i * 1.25, 2.58, rz); g.add(pp); } }
-    for (const mz of [-1.35, 1.35]) { const mi = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.32, 0.2), body); mi.position.set(3.2, 3.0, mz); g.add(mi); }
+    for (const sx of [-2.6, -1.2, 0.2]) { const sl = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.08, 2.64), slitMat); sl.position.set(sx, 2.25, 0); g.add(sl); }
+    for (const rz of [-1.05, 1.05]) { const rr = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.06, 0.06), dark); rr.position.set(-1.3, 2.95, rz); g.add(rr);
+      for (let i = 0; i < 4; i++) { const pp = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.25, 0.05), dark); pp.position.set(-3.3 + i * 1.35, 2.82, rz); g.add(pp); } }
+    for (const mz of [-1.45, 1.45]) { const mi = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.32, 0.2), body); mi.position.set(2.5, 2.6, mz); g.add(mi); }
     const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1.6, 4), dark); ant.position.set(1.4, 4.2, -0.9); ant.rotation.z = 0.25; g.add(ant);
     for (const o of [hull, cab]) { o.castShadow = true; o.receiveShadow = true; }
     g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, color: new THREE.Color(1, 0.9, 0.75).multiplyScalar(5), blending: THREE.AdditiveBlending, depthWrite: false }));
-    glow.scale.set(3, 1.6, 1); glow.position.set(3.8, 1.7, 0); g.add(glow);
+    glow.scale.set(3, 1.6, 1); glow.position.set(3.95, 1.45, 0); g.add(glow);
     this.lamps.push(new THREE.Vector4(x + 3.8, 1.7, z, 2.5)); this.lampColors.push(new THREE.Color(1, 0.9, 0.8));
     const ph = x * 0.13;
     this.dynamic.push({ update: (dt, t) => {
@@ -695,9 +709,7 @@ export class Level {
     }
     // big holo billboards
     const holos = [
-      [['KAIROS', 'DYNAMICS'], '#21e6ff', 24, 12.5, 7, 3.4],
       [['OBEY THE', 'CURFEW'], '#ff2a6d', 66, 11.6, 6.4, 2.9],
-      [['SYNTH', 'LIFE ∞'], '#ffb347', 126, 12, 7, 3.4],
     ];
     for (const [t, c, x, y, w, h] of holos) {
       const tex = neonTexture(t, { w: 1024, h: 512, color: c, font: '900 190px "Arial Black", sans-serif', glow: 40 });

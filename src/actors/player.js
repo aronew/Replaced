@@ -44,7 +44,7 @@ export class Player extends Actor {
           `}`)
           .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           float fres = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 4.0);
-          totalEmissiveRadiance += vec3(0.25, 0.7, 1.0) * fres * 0.25;`);
+          totalEmissiveRadiance += vec3(0.25, 0.7, 1.0) * fres * 0.3;`);
       };
       m.material = mat;
     }
