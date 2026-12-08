@@ -32,7 +32,7 @@ export class Combat {
       }
       g.hitstop(ev.heavy ? 0.11 : 0.065);
       g.camera.shake(ev.heavy ? 0.35 : 0.18); g.camera.kick(pl.facing * 0.08);
-      g.registerHit();
+      g.registerHit(ev.heavy ? 5 : 3);
     }
     // slashes also cut bullets out of the air
     if (!ev.blunt) for (const b of this.bullets) {
@@ -104,6 +104,7 @@ export class Combat {
     g.fx.sparks(b.pos, dir, 24, [0.6, 0.95, 1], 1.2);
     g.fx.impactFlash(b.pos, [0.6, 0.95, 1], 0.5);
     g.audio.deflect();
+    g.style.add(14, 'deflect');
     g.hitstop(0.08); g.slowmo(0.35, 0.25);
   }
 
@@ -121,7 +122,7 @@ export class Combat {
       e.stagger += 120; e.damage(4, pl, { kb: 4, stagger: 100 });
       pl.vx = -pl.facing * 3;
       g.hitstop(0.14); g.slowmo(0.3, 0.35); g.camera.shake(0.4);
-      g.hud.popup('PARRY', '#7fe9ff');
+      g.hud.popup('PARRY', '#7fe9ff'); g.style.add(18, 'parry');
       return;
     }
     if (pl.state === 'slide' || pl.iframes > 0) return;

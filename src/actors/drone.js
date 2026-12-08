@@ -85,6 +85,8 @@ export class Drone {
       const want = Math.sign(this.x - pl.x) || this.side;
       tx = pl.x + want * 6.5 + Math.sin(this.t * 0.9) * 1.2;
       ty = Math.max(pl.y + 3.1, this.baseY + 2.8) + Math.sin(this.t * 2.1) * 0.3;
+      // after a volley it sags in close and low to cool down: the window to jump up and cut it out of the air
+      if (this.sagT > 0) { this.sagT -= dt; tx = pl.x + want * 2.3; ty = pl.y + 1.35 + Math.sin(this.t * 3) * 0.15; }
       this.facing = Math.sign(dx) || this.facing;
       if (this.state === 'combat' && this.cd <= 0 && adx < 15 && !pl.dead) { this.state = 'charge'; this.stateT = 0; g.audio.telegraph(); }
       if (this.state === 'charge') {
@@ -96,9 +98,11 @@ export class Drone {
         tx = this.x; ty = this.y;
         this.fireT -= dt;
         if (this.fireT <= 0 && this.shots > 0) { this.shoot(); this.shots--; this.fireT = 0.14; }
-        if (this.shots <= 0 && this.fireT < -0.2) { this.state = 'combat'; this.stateT = 0; this.cd = 2.2 + Math.random() * 1.2; }
+        if (this.shots <= 0 && this.fireT < -0.2) { this.state = 'combat'; this.stateT = 0; this.cd = 2.4 + Math.random() * 1.2; this.sagT = 1.6; }
       }
     }
+    // sector drones stay inside the sealed arena
+    if (this.bounds) tx = THREE.MathUtils.clamp(tx, this.bounds[0] + 1, this.bounds[1] - 1);
     // critically damped spring towards the target point
     const k = 5, c = 2 * Math.sqrt(k) * 1.1;
     this.vx += ((tx - this.x) * k - this.vx * c) * dt;

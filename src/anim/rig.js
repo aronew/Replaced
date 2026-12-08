@@ -108,6 +108,8 @@ export function lerpPose(a, b, t) {
         y: lerp(ha.y || 0, hb.y || 0, t), fwd: lerp(ha.fwd || 0, hb.fwd || 0, t), side: lerp(ha.side || 0, hb.side || 0, t),
         rot: (ha.rot || hb.rot) ? lerp3(ha.rot || [0, 0, 0], hb.rot || [0, 0, 0], t) : undefined,
       };
+    } else if (k === 'spin') {
+      o.spin = lerp(va || 0, vb || 0, t);
     } else if (VEC_KEYS.includes(k)) {
       if (va && vb) { const v = lerp3(va, vb, t); const l = Math.hypot(...v) || 1; o[k] = v.map((x) => x / l); }
       else o[k] = t < 0.5 ? va : vb;

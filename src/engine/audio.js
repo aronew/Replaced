@@ -60,6 +60,7 @@ export class Audio {
   grab() { this.tone({ dur: 0.08, f0: 300, f1: 200, type: 'triangle', gain: 0.2 }); this.noise({ dur: 0.1, f0: 2000, f1: 900, gain: 0.2 }); }
   grunt() { this.noise({ dur: 0.2, f0: 300, f1: 180, q: 6, gain: 0.15 }); }
   hurt() { this.tone({ dur: 0.3, f0: 220, f1: 60, type: 'sawtooth', gain: 0.15 }); this.punch(true); }
+  clear() { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => this.tone({ dur: 0.22, f0: f, f1: f, type: 'triangle', gain: 0.07 }), i * 90)); }
   alert() { this.tone({ dur: 0.12, f0: 880, f1: 880, type: 'square', gain: 0.06 }); setTimeout(() => this.tone({ dur: 0.18, f0: 1320, f1: 1320, type: 'square', gain: 0.06 }), 120); }
   telegraph() { this.tone({ dur: 0.35, f0: 1800, f1: 2600, type: 'sine', gain: 0.08 }); }
   stagger() { this.tone({ dur: 0.6, f0: 300, f1: 120, type: 'sawtooth', gain: 0.12 }); }

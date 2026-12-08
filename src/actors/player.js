@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Actor } from './actor.js';
-import { P, SWORD, MELEE, SHOOT, LAND, ROLL, MANTLE, HURT, LOW_SLASH } from '../anim/poses.js';
+import { P, SWORD, MELEE, SHOOT, LAND, ROLL, MANTLE, HURT, LOW_SLASH, PLUNGE } from '../anim/poses.js';
 import { makeKatana, makePistol } from './weapons.js';
 
 const RUN = 7.2, ACC = 60, AIR_ACC = 30, JUMP = 10.2, CROUCH_RUN = 2.6;
@@ -232,7 +232,7 @@ export class Player extends Actor {
     // airborne: slash a drone in reach (with a little hang time to juggle it), otherwise plunge
     const airT = !this.onGround && this.game.enemies.find((e) => e.mech && !e.dead && Math.abs(e.x - this.x) < 3.2 && e.y + e.h > this.y + 0.3 && e.y < this.y + 3.2);
     if (q === 'sword' && airT) { clip = SWORD[this.combo % 2]; this.vy = Math.max(this.vy, 2.5); this.facing = Math.sign(airT.x - this.x) || this.facing; }
-    else if (q === 'sword' && !this.onGround) { clip = SWORD[2]; this.vy = Math.min(this.vy, -4); this.plunge = true; }
+    else if (q === 'sword' && !this.onGround) { clip = PLUNGE; this.vy = Math.min(this.vy, -4); this.plunge = true; }
     // auto-face nearest enemy in front/behind
     const tgt = this.nearestEnemy(3.5);
     if (tgt && !this.game.input.axisX) this.facing = Math.sign(tgt.x - this.x) || this.facing;
@@ -341,6 +341,7 @@ export class Player extends Actor {
     const g = this.game;
     if (this.dead || this.iframes > 0 || this.state === 'finisher') return false;
     this.hp -= amount; this.hitFlash = 1; this.iframes = 0.35;
+    g.style?.hurt();
     g.camera.shake(0.3); g.post.params.hurt = Math.min(1, g.post.params.hurt + 0.5);
     g.audio.hurt();
     const dir = new THREE.Vector3(Math.sign(this.x - from.x) || 1, 0.4, 0);

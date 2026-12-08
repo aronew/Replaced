@@ -85,15 +85,7 @@ export class Level {
     // -------- steam vents
     this.buildSteam([[12, 1.5], [101, -1.2], [55, -3.2], [72, 2.4], [140, -2.6], [158, 1.0], [30, -9.0], [124, -9.2]]);
 
-    // -------- enemy spawns
-    this.spawns.push(
-      { x: 22, type: 'rifle' }, { x: 27, type: 'blade' },
-      { x: 37, type: 'rifle' },
-      { x: 60, y: 5.25, type: 'blade' }, { x: 72, y: 5.25, type: 'rifle' },
-      { x: 98, type: 'blade' }, { x: 104, type: 'rifle' }, { x: 108, type: 'blade' },
-      { x: 128, type: 'rifle' }, { x: 132, type: 'blade' }, { x: 138, type: 'heavy' }, { x: 145, type: 'rifle' }, { x: 150, type: 'blade' },
-      { x: 44, type: 'drone' }, { x: 84, y: 5.25, type: 'drone' }, { x: 114, type: 'drone' }, { x: 147, type: 'drone' }, { x: 156, type: 'drone' },
-    );
+    // enemy squads and reinforcement waves live in world/encounters.js (sector-based)
   }
 
   buildFacades() {

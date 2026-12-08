@@ -90,7 +90,10 @@ export class Actor {
     const targetYaw = this.facing > 0 ? Math.PI / 2 : -Math.PI / 2;
     const dy = targetYaw - this.yaw;
     this.yaw += dy * Math.min(1, dt * (this.turnRate || 16));
-    this.visual.rotation.y = this.yaw;
+    // whole-body spin authored in a clip (degrees); turns the character root so limbs follow
+    let spin = 0;
+    if (this.action && !this.ragdoll) { const a = this.action; const sp = a.clip.sample(a.t).spin; if (sp) spin = (sp % 360) * a.clip.weight(a.t) * Math.PI / 180; }
+    this.visual.rotation.y = this.yaw - spin * this.facing;
     this.visual.position.set(this.x, this.y, this.z || 0);
     if (this.ragdoll) {
       this.mixer.update(0);
