@@ -16,7 +16,7 @@ export class Post {
     this.cocRT = new THREE.WebGLRenderTarget(w / 2, h / 2, { type: THREE.HalfFloatType });
     this.dofRT = new THREE.WebGLRenderTarget(w / 2, h / 2, { type: THREE.HalfFloatType });
     this.compRT = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType });
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.4, 0.45, 1.4);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.26, 0.2, 1.6);
     this.bloom.renderToScreen = false;
     // anamorphic streaks: threshold -> two wide horizontal blurs at quarter res
     this.stA = new THREE.WebGLRenderTarget(w / 4, h / 4, { type: THREE.HalfFloatType });
@@ -114,7 +114,7 @@ export class Post {
     this.dirt = makeLensDirt();
     this.finalQuad = new FullScreenQuad(new THREE.ShaderMaterial({
       uniforms: {
-        tColor: { value: null }, tBloom: { value: null }, tStreak: { value: null }, streak: { value: 0.5 }, pixH: { value: 300 }, tDirt: { value: this.dirt }, time: { value: 0 }, rainAmt: { value: 1 },
+        tColor: { value: null }, tBloom: { value: null }, tStreak: { value: null }, streak: { value: 0.32 }, pixH: { value: 300 }, ires: { value: new THREE.Vector2(1, 1) }, tDirt: { value: this.dirt }, time: { value: 0 }, rainAmt: { value: 1 },
         exposure: { value: 1 }, vignette: { value: 0.5 }, grain: { value: 0.05 }, ca: { value: 0.002 },
         saturation: { value: 1 }, contrast: { value: 1 }, lift: { value: new THREE.Vector3() }, gain: { value: new THREE.Vector3(1, 1, 1) },
         blood: { value: 0 }, flash: { value: 0 }, radial: { value: 0 }, radialCenter: { value: new THREE.Vector2(0.5, 0.5) },
@@ -128,15 +128,12 @@ export class Post {
           const mat3 ACESInputMat = mat3(vec3(0.59719,0.07600,0.02840), vec3(0.35458,0.90834,0.13383), vec3(0.04823,0.01566,0.83777));
           const mat3 ACESOutputMat = mat3(vec3(1.60475,-0.10208,-0.00327), vec3(-0.53108,1.10813,-0.07276), vec3(-0.07367,-0.00605,1.07602));
           color = ACESInputMat * (color / 0.6); color = RRTAndODTFit(color); color = ACESOutputMat * color; return clamp(color, 0.0, 1.0); }
-        uniform sampler2D tColor, tDirt, tBloodMask, tStreak; uniform float rainAmt, streak, pixH; uniform float time, exposure, vignette, grain, ca, saturation, contrast, blood, flash, radial, letterbox, desat, hurt, aspect;
+        uniform sampler2D tColor, tDirt, tBloodMask, tStreak; uniform float rainAmt, streak, pixH; uniform vec2 ires; uniform float time, exposure, vignette, grain, ca, saturation, contrast, blood, flash, radial, letterbox, desat, hurt, aspect;
         uniform vec3 lift, gain; uniform vec2 radialCenter; varying vec2 vUv;
         float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
         vec3 boxTap(vec2 uv){
           // pixel-art downsample: average the cell's footprint instead of point-sampling it
-          if (pixH <= 0.0) return texture2D(tColor, uv).rgb;
-          vec2 h = 0.25 / vec2(pixH * aspect, pixH);
-          return (texture2D(tColor, uv + vec2(-h.x, -h.y)).rgb + texture2D(tColor, uv + vec2(h.x, -h.y)).rgb
-                + texture2D(tColor, uv + vec2(-h.x, h.y)).rgb + texture2D(tColor, uv + vec2(h.x, h.y)).rgb) * 0.25;
+          return texture2D(tColor, uv).rgb; // the scene is already rendered at the pixel grid
         }
         vec3 sampleCA(vec2 uv){
           vec2 d = uv - 0.5; float k = ca * (1.0 + radial*6.0);
@@ -145,7 +142,7 @@ export class Post {
         float bayer2(vec2 a){ a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }
         float bayer4(vec2 a){ return bayer2(0.5 * a) * 0.25 + bayer2(a); }
         void main(){
-          vec2 vres = vec2(pixH * aspect, pixH);
+          vec2 vres = ires;
           vec2 uv = pixH > 0.0 ? (floor(vUv * vres) + 0.5) / vres : vUv;
           vec3 col;
           if (radial > 0.001) {
@@ -238,15 +235,26 @@ export class Post {
     this.setSize(w, h);
   }
 
+  /**
+   * Output size of the canvas. The 3D scene and every HDR pass run at the pixel-art grid
+   * (params.pixH rows) and the final pass upscales with hard pixel edges; pixH 0 renders at full size.
+   */
   setSize(w, h) {
-    this.w = w; this.h = h;
-    this.sceneRT.setSize(w, h);
-    this.cocRT.setSize(Math.ceil(w / 2), Math.ceil(h / 2));
-    this.dofRT.setSize(Math.ceil(w / 2), Math.ceil(h / 2));
-    this.compRT.setSize(w, h);
-    this.bloom.setSize(w, h);
-    this.stA.setSize(Math.ceil(w / 4), Math.ceil(h / 4)); this.stB.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
-    this.finalQuad.material.uniforms.aspect.value = w / h;
+    this.outW = w; this.outH = h;
+    const ih = this.params.pixH > 0 ? Math.min(h, Math.round(this.params.pixH)) : h;
+    const iw = Math.round(ih * w / h);
+    this.w = iw; this.h = ih;
+    this.sceneRT.setSize(iw, ih);
+    const full = ih < 480; // at pixel-art resolution the DOF can run at full internal size
+    const cw = full ? iw : Math.ceil(iw / 2), ch = full ? ih : Math.ceil(ih / 2);
+    this.cocRT.setSize(cw, ch); this.dofRT.setSize(cw, ch); this.cocH = ch;
+    this.compRT.setSize(iw, ih);
+    this.bloom.setSize(iw, ih);
+    const sw = Math.ceil(iw / (full ? 2 : 4)), sh = Math.ceil(ih / (full ? 2 : 4));
+    this.stA.setSize(sw, sh); this.stB.setSize(sw, sh);
+    const fu = this.finalQuad.material.uniforms;
+    fu.aspect.value = w / h; fu.ires.value.set(iw, ih); fu.pixH.value = this.params.pixH > 0 ? ih : 0;
+    this.compRT.texture.minFilter = this.compRT.texture.magFilter = this.params.pixH > 0 ? THREE.NearestFilter : THREE.LinearFilter;
   }
 
   render(scene, camera, time) {
@@ -261,7 +269,7 @@ export class Post {
     r.setRenderTarget(this.cocRT); this.cocQuad.render(r);
 
     const du = this.dofQuad.material.uniforms;
-    du.tCoc.value = this.cocRT.texture; du.radius.value = 7.0 * (this.h / 720);
+    du.tCoc.value = this.cocRT.texture; du.radius.value = 7.0 * (this.cocH / 360);
     r.setRenderTarget(this.dofRT); this.dofQuad.render(r);
 
     const mu = this.compQuad.material.uniforms;
@@ -278,7 +286,7 @@ export class Post {
 
     const fu = this.finalQuad.material.uniforms;
     fu.tColor.value = this.compRT.texture; fu.time.value = time; fu.tStreak.value = this.stA.texture;
-    for (const k of ['exposure', 'vignette', 'grain', 'ca', 'saturation', 'contrast', 'blood', 'flash', 'radial', 'letterbox', 'desat', 'hurt', 'pixH']) fu[k].value = p[k];
+    for (const k of ['exposure', 'vignette', 'grain', 'ca', 'saturation', 'contrast', 'blood', 'flash', 'radial', 'letterbox', 'desat', 'hurt']) fu[k].value = p[k];
     fu.lift.value.copy(p.lift); fu.gain.value.copy(p.gain); fu.radialCenter.value.copy(p.radialCenter);
     r.setRenderTarget(null);
     this.finalQuad.render(r);

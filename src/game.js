@@ -37,7 +37,7 @@ export class Game {
     this.uniforms = { time: { value: 0 }, rain: { value: 1 }, flashPos: { value: new THREE.Vector4(0, -100, 0, 0) }, flashCol: { value: new THREE.Color(1, 0.7, 0.4) } };
     const w = r.domElement.width, h = r.domElement.height;
     this.post = new Post(r, w, h);
-    this.reflection = new PlanarReflection(Math.floor(w / 2), Math.floor(h / 2), 0.0);
+    this.reflection = new PlanarReflection(this.post.w, this.post.h, 0.0);
     this.cameraRig = new CameraRig(this.camera3);
     this.camera = this.cameraRig;
     this.input = new Input();
@@ -139,7 +139,7 @@ export class Game {
     const r = this.renderer; r.setSize(innerWidth, innerHeight);
     const w = r.domElement.width, h = r.domElement.height;
     this.camera3.aspect = innerWidth / innerHeight; this.camera3.updateProjectionMatrix();
-    this.post.setSize(w, h); this.reflection.setSize(Math.floor(w / 2), Math.floor(h / 2));
+    this.post.setSize(w, h); this.reflection.setSize(this.post.w, this.post.h);
   }
 
   start() {
